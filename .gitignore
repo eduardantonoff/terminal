@@ -1,0 +1,4 @@
+.build/
+*.app/
+Preview.png
+.DS_Store

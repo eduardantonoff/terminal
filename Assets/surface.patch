@@ -1,0 +1,34 @@
+--- SnapshotTextBuilder.swift
++++ SnapshotTextBuilder.swift
+@@ -330,2 +330,21 @@
+ 
++    // Use the immutable render snapshot, including for scrollback and split panes.
++    private func promptStyle(_ background: inout Attribute.Color,
++                             context: SnapshotRenderContext) {
++        guard background != .defaultColor, background != .defaultInvertedColor else { return }
++        switch background {
++        case .trueColor(let r, let g, let b):
++            background = PromptSurface.tint(r, g, b) ?? background
++        case .ansi256:
++            let resolved = SwiftTerm.mapColor(color: background, isFg: false, isBold: false, context: context)
++            guard let rgb = resolved.usingColorSpace(.sRGB), rgb.alphaComponent == 1 else { return }
++            func byte(_ component: CGFloat) -> UInt8 {
++                UInt8(clamping: Int((component * 255).rounded()))
++            }
++            background = PromptSurface.tint(byte(rgb.redComponent), byte(rgb.greenComponent),
++                                            byte(rgb.blueComponent)) ?? background
++        default: break
++        }
++    }
++
+     private func buildAttributes (_ attribute: Attribute, withUrl: Bool,
+@@ -340,2 +359,4 @@
+             if background == .defaultColor { background = .defaultInvertedColor }
++        } else {
++            promptStyle(&background, context: context)
+         }
+@@ -899,2 +920,4 @@
+             if background == .defaultColor { background = .defaultInvertedColor }
++        } else {
++            promptStyle(&background, context: context)
+         }
