@@ -104,7 +104,7 @@ final class FindBar: NSView, TerminalFindBar, NSTextFieldDelegate {
             wholeWord: buttons[2].state == .on)
     }
 
-    init() {
+    init(label: String = "Find in terminal") {
         super.init(frame: R(x: 0, y: 0, width: 484, height: 44))
         setContentCompressionResistancePriority(.init(2), for: .horizontal)
         wantsLayer = true
@@ -116,7 +116,7 @@ final class FindBar: NSView, TerminalFindBar, NSTextFieldDelegate {
         field.usesSingleLineMode = true
         field.cell?.isScrollable = true
         field.font = displayFont(15)
-        field.setAccessibilityLabel("Find in terminal")
+        field.setAccessibilityLabel(label)
         field.delegate = self
         addSubview(field)
         count.font = displayFont(12)
@@ -143,7 +143,7 @@ final class FindBar: NSView, TerminalFindBar, NSTextFieldDelegate {
             }
             addSubview(button)
         }
-        layer?.backgroundColor = NSColor(srgbRed: 0.088, green: 0.065, blue: 0.036, alpha: 0.98).cgColor
+        layer?.backgroundColor = surface(0.04).cgColor
         layer?.borderColor = inkColor.withAlphaComponent(0.65).cgColor
         field.textColor = brightInk
         field.placeholderAttributedString = NSAttributedString(

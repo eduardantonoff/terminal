@@ -67,6 +67,7 @@ struct Workspace: Codable, Equatable {
     var selected: Int
     var names: [String?]?
     var sidebar: Bool?
+    var connections: Bool?
     var width: Double?
     var frame: String?
 }
@@ -98,7 +99,7 @@ extension Console {
         if let state,
             state.layouts.indices.contains(state.selected), state.layouts.count == state.focus.count
         {
-            browserWidth = min(440, max(180, state.width ?? 256))
+            browserWidth = min(440, max(180, state.width == 256 ? 225 : (state.width ?? 225)))
             for (layout, index) in zip(state.layouts, state.focus) {
                 let view = layout.build(in: self)
                 view.frame = shellFrame
@@ -112,6 +113,7 @@ extension Console {
             }
             select(state.selected)
             if state.sidebar == true { toggleBrowser() }
+            if state.connections == true { toggleConnections() }
         } else {
             openTab(directory)
         }
@@ -122,12 +124,13 @@ extension Console {
         Workspace(
             layouts: tabs.map { $0.root.paneLayout },
             focus: tabs.map { t in t.root.panes.firstIndex(where: { $0 === t.active }) ?? 0 },
-            selected: selected, names: tabs.map { $0.title }, sidebar: browser != nil,
+            selected: selected, names: tabs.map { $0.title }, sidebar: browser != nil, connections: connections == nil ? nil : true,
             width: browserWidth, frame: window?.frameDescriptor)
     }
 
-    func openTab(_ directory: String) {
+    func openTab(_ directory: String, ssh: String? = nil) {
         let pane = Shell(directory: directory, console: self)
+        pane.initialSSH = ssh
         tabs.append(SessionTab(pane))
         addSubview(pane)
         select(tabs.count - 1)
@@ -147,9 +150,12 @@ extension Console {
 
     func activate(_ pane: Shell, focus: Bool = true) {
         guard !tabs.isEmpty, tab.root.panes.contains(where: { $0 === pane }) else { return }
+        closePreview(focus: false)
         tab.active = pane
+        connections?.sync()
         browser?.sync()
         if focus { pane.focus() }
+        syncMeters()
         let split = tab.root is Divider
         for item in tab.root.panes {
             item.layer?.borderWidth = split && item === pane ? 1 : 0
@@ -158,7 +164,7 @@ extension Console {
         needsDisplay = true
     }
 
-    @objc func focusShell() { shell.focus(restart: true) }
+    @objc func focusShell() { closePreview(focus: false); shell.focus(restart: true) }
     @objc func newTab() {
         shell.updateDirectory()
         openTab(shell.directory)
@@ -213,10 +219,7 @@ extension Console {
         return alert.runModal() == .alertSecondButtonReturn
     }
     @objc func closePane() {
-        if let panel = NSApp.keyWindow as? DiffPanel {
-            panel.close()
-            return
-        }
+        if previewView != nil { closePreview(); return }
         let old = shell
         guard let parent = old.superview as? Divider,
             let sibling = parent.arrangedSubviews.first(where: { $0 !== old })
@@ -253,7 +256,13 @@ extension Console {
         sessions.forEach { $0.setSize(fontSize) }
         if !testing { UserDefaults.standard.set(Double(fontSize), forKey: profileKey("fontSize")) }
     }
-    @objc func find(_ sender: NSMenuItem) { shell.terminal.performFindPanelAction(sender) }
+    @objc func find(_ sender: NSMenuItem) {
+        if let source = previewView as? SourceViewer {
+            source.find(sender)
+        } else if previewView == nil {
+            shell.terminal.performFindPanelAction(sender)
+        }
+    }
     @objc func clearScreen() {
         shell.terminal.clearScrollback()
         if shell.atPrompt { shell.terminal.send(txt: "\u{c}") }

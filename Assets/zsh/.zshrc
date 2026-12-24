@@ -9,38 +9,17 @@ autoload -Uz add-zsh-hook
 # Report only structured values. Never evaluate repository text in the shell.
 _prompt_git() {
     emulate -L zsh
-    local record branch='' oid='' diff='0:0'
-    local -i files=0 untracked=0 skip=0
-    while IFS= read -r -d '' record; do
-        if (( skip )); then skip=0; continue; fi
-        case $record in
-            '# branch.head '*) branch=${record#\# branch.head } ;;
-            '# branch.oid '*) oid=${record#\# branch.oid } ;;
-            '2 '*) (( ++files )); skip=1 ;;
-            '1 '*|'u '*) (( ++files )) ;;
-            '? '*) (( ++untracked )) ;;
-        esac
-    done < <(command git --no-optional-locks status --porcelain=v2 --branch -z --untracked-files=normal 2>/dev/null)
-    [[ $branch == '(detached)' ]] && branch=@${oid[1,8]}
-    if (( files )); then
-        local base=HEAD
-        [[ $oid != '(initial)' ]] || base=$(command git hash-object -t tree --stdin </dev/null)
-        diff=$(command git --no-pager diff --no-ext-diff --no-textconv --numstat "$base" -- 2>/dev/null |
-            LC_ALL=C awk '{a+=$1; d+=$2} END {printf "%d:%d",a,d}')
+    local ref oid tracking
+    local -x LC_ALL=C GIT_NO_LAZY_FETCH=1
+    if ref=$(command git symbolic-ref -q HEAD 2>/dev/null); then
+        # Compare only the checked-out branch with its locally stored upstream.
+        tracking=$(command git for-each-ref --count=1 \
+            --format='%(upstream:remotename):%(upstream:track,nobracket)' "$ref" 2>/dev/null) || tracking=':unknown'
+        print -r -- "${ref#refs/heads/}:${tracking:-:unborn}"
+    else
+        oid=$(command git rev-parse --short HEAD 2>/dev/null) || return
+        print -r -- "@${oid}::detached"
     fi
-    # Read the locally recorded default. No network access or guessed branch names.
-    local primary=''
-    if [[ -n $branch && $branch != @* ]]; then
-        primary=$(command git symbolic-ref -q refs/remotes/origin/HEAD 2>/dev/null)
-        if [[ $primary == refs/remotes/origin/* ]]; then
-            primary=${primary#refs/remotes/origin/}
-        else
-            primary=''
-        fi
-        [[ $primary != $branch ]] || primary=''
-    fi
-    # Colons are forbidden in Git refs. Send one complete snapshot.
-    print -r -- "${primary}:${branch}:${files}:${untracked}:$diff"
 }
 
 _prompt_cancel_git() {
@@ -89,8 +68,10 @@ _prompt_before_command() {
     # Only label a plain destination. Never put arguments or credentials in the title.
     local -a words
     words=(${(z)1})
-    if [[ ${words[1]:t} == ssh && ${words[2]} == [[:alnum:]_]* && ${words[2]} != *[^a-zA-Z0-9_@.-]* ]]; then
-        printf '\033]2;Prompt-SSH:%s\a' "${words[2]##*@}"
+    local target=$words[2]
+    if [[ $target == -p && $words[3] == <-> ]]; then target=$words[4]; fi
+    if [[ ${words[1]:t} == ssh && $target == [[:alnum:]_]* && $target != *[^a-zA-Z0-9_@.-]* ]]; then
+        printf '\033]2;Prompt-SSH:%s\a' "${target##*@}"
     fi
     _prompt_started=1
     printf '\033]133;C\a'
@@ -107,8 +88,8 @@ fi
 zstyle ':completion:*' menu select=1
 # Include less common Git commands alongside the common ones.
 zstyle ':completion:*:*:git:*' tag-order '*'
-zstyle ':completion:*' list-colors 'no=0;38;5;222' 'di=0;1;38;5;215' 'ex=0;38;5;221' 'ma=0;1;38;5;214;4'
-zstyle ':completion:*:descriptions' format '%F{179}%d%f'
+zstyle ':completion:*' list-colors 'no=0;38;5;253' 'di=0;1;38;5;255' 'ex=0;38;5;250' 'ma=0;1;38;5;255;4'
+zstyle ':completion:*:descriptions' format '%F{247}%d%f'
 zstyle ':completion:*' verbose yes
 bindkey '^I' menu-complete
 bindkey -M menuselect '^[' send-break
@@ -118,7 +99,7 @@ if (( ! ${+functions[_zsh_autosuggest_start]} )); then
     source "${${(%):-%x}:A:h}/zsh-autosuggestions.zsh"
 fi
 ZSH_AUTOSUGGEST_STRATEGY=(history)
-ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE='fg=#b98b50'
+ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE='fg=8'
 ZSH_AUTOSUGGEST_CLEAR_WIDGETS+=(menu-complete)
 KEYTIMEOUT=10
 bindkey '^[' autosuggest-clear
@@ -153,6 +134,10 @@ bindkey '^[[B' down-line-or-beginning-search
 bindkey '^[OA' up-line-or-beginning-search
 bindkey '^[OB' down-line-or-beginning-search
 
+if [[ -n $PHOSHOR_ASSIST ]]; then
+    source "${${(%):-%x}:A:h}/assist.zsh"
+fi
+
 if [[ -n $PROMPT_TMUX_SESSION && $PROMPT_TMUX_SESSION != *[^a-zA-Z0-9_-]* ]]; then
     _prompt_session=$PROMPT_TMUX_SESSION
     unset PROMPT_TMUX_SESSION
@@ -163,3 +148,21 @@ if [[ -n $PROMPT_TMUX_SESSION && $PROMPT_TMUX_SESSION != *[^a-zA-Z0-9_-]* ]]; th
     fi
     unset _prompt_session
 fi
+
+# Only new tabs explicitly opened from Connections get this one-shot destination.
+if [[ -n ${PHOSHOR_CONNECT:-} ]]; then
+    _phoshor_host=$PHOSHOR_CONNECT
+    _phoshor_control=${PHOSHOR_CONTROL:-}
+    unset PHOSHOR_CONNECT PHOSHOR_CONTROL
+    if [[ $_phoshor_host == [a-zA-Z0-9_]* && $_phoshor_host != *[^a-zA-Z0-9_.-]* ]]; then
+        printf '\033]2;Prompt-SSH:%s\a' "$_phoshor_host"
+        if [[ -n $_phoshor_control ]]; then
+            /usr/bin/ssh -M -S "$_phoshor_control" -o ControlPersist=no -- "$_phoshor_host"
+        else
+            /usr/bin/ssh -- "$_phoshor_host"
+        fi
+    fi
+    unset _phoshor_host _phoshor_control
+fi
+
+source "${${(%):-%x}:A:h}/saturn.zsh"

@@ -2,6 +2,14 @@ import AppKit
 import SwiftTerm
 import UserNotifications
 
+enum BackgroundOpacity: Int, CaseIterable {
+    case translucent = 70, subtle = 85, solid = 100
+
+    static let key = "backgroundOpacityPercent"
+    static var current = testing ? .solid : BackgroundOpacity(rawValue: UserDefaults.standard.integer(forKey: key)) ?? .translucent
+    var alpha: CGFloat { CGFloat(rawValue) / 100 }
+}
+
 enum CRTProfile: String, CaseIterable {
     case classic, balanced, comfort
 
@@ -116,6 +124,33 @@ private final class SettingValue: NSTextField {
 }
 
 extension Console {
+    @objc func chooseOpacity(_ sender: NSMenuItem) {
+        guard let value = BackgroundOpacity(rawValue: sender.tag) else { return }
+        setOpacity(value)
+    }
+
+    private func setOpacity(_ value: BackgroundOpacity) {
+        BackgroundOpacity.current = value
+        if !testing { UserDefaults.standard.set(value.rawValue, forKey: BackgroundOpacity.key) }
+        delegate.consoles.forEach { $0.applyOpacity() }
+        updateChecks()
+    }
+
+    func applyOpacity() {
+        guard let window else { return }
+        let value = BackgroundOpacity.current
+        // Composite the dark background once, below the CRT filters. Keep foreground
+        // glyphs, selections and explicitly colored cells at their original alpha.
+        window.isOpaque = value == .solid
+        let solid = value == .solid
+        window.backgroundColor = solid ? screenColor : .clear
+        backdrop.isHidden = solid
+        tint.isHidden = solid
+        tint.layer?.backgroundColor = screenColor.withAlphaComponent(value.alpha).cgColor
+        for pane in sessions { pane.terminal.backgroundOpacity = value == .solid ? 1 : 0 }
+        needsDisplay = true
+    }
+
     func applyAppearance() {
         overlay?.isHidden = UserDefaults.standard.bool(forKey: "reading")
         overlay?.needsDisplay = true
@@ -129,7 +164,7 @@ extension Console {
         panel.messageText = "phoshor Settings · " + crtProfile.rawValue.capitalized
         panel.window.appearance = displayAppearance
         panel.window.backgroundColor = screenColor
-        let box = NSView(frame: R(x: 0, y: 0, width: 454, height: 296))
+        let box = NSView(frame: R(x: 0, y: 0, width: 454, height: 338))
         let rows = [
             ("Font size", Double(fontSize), 11.0, 28.0), ("Line spacing", preferredSpacing, 1, 1.5),
             ("Glow", glowLevel, 0, 1.5), ("Scanlines", scanlineOpacity, 0, 0.4),
@@ -181,12 +216,22 @@ extension Console {
         }
         button.status.frame = R(x: 4, y: 10, width: 420, height: 22)
         box.addSubview(button.status)
+        let saturn = NSButton(title: "Saturn…", target: self, action: #selector(saturnSettings))
+        saturn.bezelStyle = .rounded
+        saturn.frame = R(x: 358, y: 301, width: 96, height: 28)
+        let keyLabel = NSTextField(labelWithString: "OpenAI API key")
+        keyLabel.font = displayFont(14)
+        keyLabel.textColor = inkColor
+        keyLabel.frame = R(x: 0, y: 302, width: 250, height: 24)
+        box.addSubview(keyLabel)
+        box.addSubview(saturn)
         panel.accessoryView = box
         panel.addButton(withTitle: "Done")
         panel.addButton(withTitle: "Restore Defaults")
         let reset = panel.runModal() == .alertSecondButtonReturn
         let store = UserDefaults.standard
         if reset {
+            setOpacity(.translucent)
             for key in ["reading", profileKey("softGlow"), "phosphorVariation"] { store.removeObject(forKey: key) }
             for item in Shortcuts.items {
                 if let (key, flags) = Shortcuts.defaults[item.title] {

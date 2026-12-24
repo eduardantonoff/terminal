@@ -2,3 +2,7 @@
 *.app/
 Preview.png
 .DS_Store
+
+__pycache__/
+.env
+.env.*

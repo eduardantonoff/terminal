@@ -1,0 +1,197 @@
+# Scope | word | short explanation. A leading @ is the command position.
+@|git|Track changes and work with branches
+@|gh|Work with GitHub from the terminal
+@|docker|Build images and manage containers
+@|cd|Change the current folder
+@|ls|List files and folders
+@|pwd|Show the current folder path
+@|find|Locate files by name, type or size
+@|grep|Search text for a pattern
+@|rg|Search files recursively with ripgrep
+@|cat|Print file contents
+@|less|Read a file one screen at a time
+@|head|Read the beginning of a file
+@|tail|Read the end of a file
+@|mkdir|Create a folder
+@|cp|Copy files or folders
+@|mv|Move or rename files
+@|du|Show space used by files and folders
+@|df|Show available disk space
+@|diff|Compare two files line by line
+@|dig|Look up DNS records
+@|python|Run Python or a script
+@|python3|Run Python 3 or a script
+@|pip|Manage Python packages
+@|pip3|Manage Python 3 packages
+@|uv|Manage Python projects and environments
+@|npm|Manage JavaScript packages and scripts
+@|node|Run a JavaScript file
+@|brew|Manage Homebrew software
+@|ssh|Connect to a remote shell
+@|curl|Send a request to a URL
+@|man|Read a command’s manual
+@|which|Locate a command on your PATH
+@|swift|Run Swift or manage a Swift package
+@|codex|Start a Codex coding session
+git|status|Show changed and untracked files
+git|diff|Compare files, commits or staged changes
+git|log|Read commit history
+git|switch|Switch branches or create a branch
+git|branch|List or manage branches
+git|add|Stage changes for the next commit
+git|commit|Record the staged changes
+git|pull|Fetch and integrate remote changes
+git|push|Publish commits to a remote
+git|fetch|Download remote updates without merging
+git|show|Inspect a commit or object
+git|stash|Set aside unfinished changes
+git|restore|Restore files, potentially discarding edits
+git|checkout|Switch branches or restore files
+git|clone|Copy a remote repository
+git|worktree|Manage additional working directories
+git|merge|Combine development histories
+git|rebase|Replay commits on a different base
+git|remote|Manage linked repositories
+git|init|Create a Git repository
+git|difftool|Compare changes with an external tool
+git diff|--staged|Show what the next commit would include
+git diff|--stat|Summarize changes per file
+git diff|--name-only|List changed file paths only
+git diff|--color-words|Highlight individual changed words
+git diff|--quiet|Return a status code without output
+git diff|--check|Check changes for whitespace problems
+git diff|--cached|Compare staged changes with HEAD
+git diff|--word-diff|Show edits within each line
+git status|--short|Show one compact line per file
+git status|--branch|Include branch and tracking information
+git status|--ignored|Include ignored files
+git log|--oneline|Show one line per commit
+git log|--graph|Draw branch history
+git log|--all|Include all refs
+git log|--stat|Summarize files changed per commit
+git log|--author=|Filter commits by author
+git switch|-c|Create and switch to a new branch
+git switch|--detach|Inspect a commit without a branch
+git checkout|-b|Create and switch to a branch
+git branch|-a|List local and remote branches
+git branch|-vv|Show upstream and commit details
+git add|-p|Choose changes interactively
+git add|--all|Stage all changes including deletions
+git commit|-m|Supply a commit message
+git commit|--amend|Replace the most recent commit
+git push|-u|Set the upstream for this branch
+git pull|--ff-only|Stop if a merge would be required
+git stash|list|List saved changes
+git stash|pop|Apply and remove a saved stash on success
+git stash|push|Save current work for later
+git worktree|list|Show linked working folders
+git worktree|add|Check out a branch in another folder
+docker|ps|List running containers
+docker|compose|Manage a multi-container project
+docker|images|List local images
+docker|logs|Read a container’s output
+docker|exec|Run a command inside a running container
+docker|run|Create and start a container
+docker|build|Build an image from a Dockerfile
+docker|inspect|Show configuration and runtime details
+docker|stop|Stop a running container
+docker|stats|Watch container resource usage
+docker ps|-a|Include stopped containers
+docker logs|-f|Follow new log output
+docker logs|--tail|Limit the number of recent lines
+docker exec|-it|Open an interactive terminal
+docker compose|up|Create and start services
+docker compose|ps|Show project containers
+docker compose|logs|Read service output
+docker compose|build|Build the service images
+docker compose|exec|Run a command in a service
+docker compose|down|Stop and remove project containers
+docker compose|config|Show the resolved configuration
+docker compose up|-d|Start services in the background
+docker compose up|--build|Rebuild images before starting
+docker compose logs|-f|Follow new service output
+python|-m|Run an installed Python module
+python|-V|Show the Python version
+python|-c|Run Python code supplied as text
+python|-i|Stay interactive after running a script
+python -m|venv|Create a virtual environment
+python -m|pip|Manage this interpreter’s packages
+python -m|unittest|Run standard Python tests
+python -m|http.server|Serve files over HTTP
+pip|install|Install packages
+pip|list|List installed packages
+pip|show|Show details about a package
+pip|freeze|Print installed versions for requirements
+pip|uninstall|Remove an installed package
+pip install|-r|Read packages from a requirements file
+pip install|--upgrade|Upgrade specified packages
+uv|run|Run a command in the project environment
+uv|sync|Match the environment to the lockfile
+uv|add|Add a project dependency
+uv|venv|Create a virtual environment
+uv|pip|Manage packages with pip-style commands
+uv|lock|Update the project lockfile
+uv|tree|Show the dependency tree
+uv|python|Manage Python installations
+npm|run|Run a script from package.json
+npm|install|Install project dependencies or a package
+npm|ci|Install from the lockfile into a clean folder
+npm|test|Run the project test script
+npm|start|Run the project start script
+npm|list|List installed packages
+npm|outdated|Check for newer versions
+npm install|--save-dev|Record a development dependency
+brew|search|Find a formula or app
+brew|info|Show package details
+brew|list|List installed packages
+brew|install|Install a formula or app
+brew|outdated|List packages with available updates
+brew|upgrade|Upgrade installed packages
+brew|services|Manage background services
+ssh|-i|Choose an identity file
+ssh|-p|Specify the remote port
+ssh|-L|Forward a local port
+ssh|-v|Print connection diagnostics
+ssh|-N|Forward ports without a remote command
+ls|-l|Show permissions, owner, size and dates
+ls|-a|Include hidden files
+ls|-la|Show all files with details
+ls|-lh|Use readable file sizes
+ls|-lt|Sort by modification time
+ls|-R|List subfolders recursively
+find|.|Search from the current folder
+find .|-name|Match a filename pattern
+find .|-iname|Match a name ignoring case
+find .|-type|Restrict results to a file type
+find .|-mtime|Filter by modification time
+grep|-i|Ignore letter case
+grep|-n|Show line numbers
+grep|-r|Search folders recursively
+grep|-v|Show lines that do not match
+grep|-E|Use extended regular expressions
+grep|-l|List only matching filenames
+curl|-I|Request response headers only
+curl|-L|Follow redirects
+curl|-o|Write the response to a file
+curl|-H|Add a request header
+curl|-d|Send request data
+curl|-v|Show connection details
+curl|--fail|Report HTTP errors as failures
+gh|pr|Work with pull requests
+gh|issue|Manage GitHub issues
+gh|repo|Manage repositories
+gh|run|Inspect workflow runs
+gh|auth|Manage GitHub sign-in
+gh pr|list|List pull requests
+gh pr|view|Inspect a pull request
+gh pr|diff|Review proposed changes
+gh pr|checks|Show check results
+gh pr|create|Open a new pull request
+gh issue|list|List issues
+gh issue|view|Read an issue
+gh run|list|Show recent workflow runs
+gh run|watch|Monitor a workflow run
+swift|build|Build the current Swift package
+swift|test|Run Swift package tests
+swift|run|Run a package executable
+swift|package|Manage package dependencies

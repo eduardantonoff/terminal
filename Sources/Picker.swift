@@ -25,7 +25,10 @@ final class Picker: NSObject, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
         panel.title = title
         panel.appearance = displayAppearance
         panel.backgroundColor = screenColor
-        field.placeholderString = title
+        field.focusRingType = .none
+        field.textColor = brightInk
+        field.placeholderAttributedString = NSAttributedString(string: title, attributes: [
+            .foregroundColor: inkColor.withAlphaComponent(0.72)])
         field.font = displayFont(15)
         field.delegate = self
         panel.contentView?.addSubview(field)
@@ -106,7 +109,7 @@ final class Picker: NSObject, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
 extension Console {
     @objc func commands() {
         guard let window else { return }
-        let entries: [Picker.Choice] = [session, edit, viewMenu].flatMap { group in
+        let entries: [Picker.Choice] = [session, edit, viewMenu, profileMenu].flatMap { group in
             group.items.compactMap { item -> Picker.Choice? in
                 guard let action = item.action, item.target === self, action != #selector(commands) else {
                     return nil
@@ -157,20 +160,9 @@ extension Console {
         Picker("Open Project", choices: choices).show(in: window)
     }
 
-    @objc func connections() {
+    @objc func sshHosts() {
         guard let window else { return }
-        let config = (try? String(contentsOfFile: NSHomeDirectory() + "/.ssh/config", encoding: .utf8)) ?? ""
-        var names = Set<String>()
-        for line in config.split(whereSeparator: \.isNewline) {
-            let words = line.prefix(while: { $0 != "#" }).split(whereSeparator: {
-                $0.isWhitespace || $0 == "="
-            })
-            guard words.first?.lowercased() == "host" else { continue }
-            for word in words.dropFirst()
-            where word.range(of: "^[A-Za-z0-9_][A-Za-z0-9._-]*$", options: .regularExpression) != nil {
-                names.insert(String(word))
-            }
-        }
+        let names = ConnectionDirectory.load().hosts.map(\.name)
         // Populate the line only. The user always reviews and presses Return.
         let choices = ([""] + names.sorted()).map { name in
             Picker.Choice(name.isEmpty ? "Enter SSH destination…" : name) {

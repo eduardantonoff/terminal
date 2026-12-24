@@ -14,6 +14,86 @@ enum PromptSurface {
         func blend(_ source: Double, _ component: Double) -> UInt8 {
             UInt8((source + strength * (gray * component - source)).rounded())
         }
-        return .trueColor(red: blend(r, 1.12), green: blend(g, 0.82), blue: blend(b, 0.46))
+        return .trueColor(red: blend(r, 0.88), green: blend(g, 0.91), blue: blend(b, 0.94))
+    }
+}
+
+import CoreText
+
+// Observe only shaped, visible glyphs from the Core Graphics renderer.
+@MainActor public protocol PhosphorDisplay: AnyObject {
+    var glyphDecay: GlyphDecay? { get }
+    func cursorMoved(from: CGRect, to: CGRect)
+}
+
+@MainActor public protocol GlyphDecay: AnyObject {
+    func beginFrame(size: CGSize, viewport: Int, cellHeight: CGFloat)
+    func record(font: CTFont, glyphs: [CGGlyph], origins: [CGPoint])
+    func endRow(_ index: Int)
+    func endFrame()
+}
+
+// Locate the command immediately above the waiting cursor, including soft wraps.
+// Use SwiftTerm's own cell geometry so zoom and line spacing stay aligned.
+extension TerminalView {
+    @MainActor public func waitingCommand(_ name: String) -> (frame: CGRect, baseline: CGFloat)? {
+        guard let cell = cellDimension else { return nil }
+        let row = withTerminal { terminal -> Int? in
+            guard terminal.buffer.yDisp == terminal.buffer.yBase else { return nil }
+            var row = terminal.getCursorLocation().y - 1
+            while row > 0 && terminal.getLine(row: row)?.isWrapped == true { row -= 1 }
+            guard row >= 0 else { return nil }
+            for (col, character) in name.enumerated() {
+                guard terminal.getCharacter(col: col, row: row) == character else { return nil }
+            }
+            return row
+        }
+        guard let row else { return nil }
+        let frame = CGRect(x: 0, y: bounds.maxY - CGFloat(row + 1) * cell.height,
+                           width: CGFloat(name.count) * cell.width, height: cell.height)
+        return (frame, baselineOffset)
+    }
+}
+
+import AppKit
+
+extension PromptSurface {
+    // Saturn's BORDER color, shared by panels and tables. Leave other box styles alone.
+    static func drawReplyCorner(_ code: UInt32, color: NSColor, in context: CGContext,
+                                origin: CGPoint, width: Int, height: Int,
+                                thickness: Int, scale: CGFloat) -> Bool {
+        guard let rgb = color.usingColorSpace(.sRGB),
+              (rgb.redComponent * 255).rounded() == 98,
+              (rgb.greenComponent * 255).rounded() == 105,
+              (rgb.blueComponent * 255).rounded() == 110,
+              min(width, height) > thickness else { return false }
+
+        // Match SwiftTerm's pixel snapping at both ends of the corner.
+        let half = CGFloat(thickness) / 2
+        let x = CGFloat((width - thickness) / 2) + half
+        let y = CGFloat((height - thickness) / 2) + half
+        let dx: CGFloat = code == 0x256D || code == 0x2570 ? 1 : -1
+        let dy: CGFloat = code == 0x256D || code == 0x256E ? 1 : -1
+        let rx = dx > 0 ? CGFloat(width) - x : x
+        let end = dy > 0 ? CGFloat(height) - y : y
+        let ry = min(end, CGFloat(width) * 0.78)
+        let k: CGFloat = 0.55228475 // Quarter ellipse in a single cubic segment.
+
+        context.saveGState()
+        defer { context.restoreGState() }
+        context.translateBy(x: origin.x + x / scale, y: origin.y + (CGFloat(height) - y) / scale)
+        context.scaleBy(x: dx / scale, y: -dy / scale)
+        context.setAllowsAntialiasing(true)
+        context.setShouldAntialias(true)
+        context.setStrokeColor(color.cgColor)
+        context.setLineWidth(CGFloat(thickness))
+        context.setLineCap(.butt)
+        context.move(to: CGPoint(x: rx, y: 0))
+        context.addCurve(to: CGPoint(x: 0, y: ry),
+                         control1: CGPoint(x: rx * (1 - k), y: 0),
+                         control2: CGPoint(x: 0, y: ry * (1 - k)))
+        context.addLine(to: CGPoint(x: 0, y: end))
+        context.strokePath()
+        return true
     }
 }

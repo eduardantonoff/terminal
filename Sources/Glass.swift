@@ -2,9 +2,27 @@ import AppKit
 import CoreImage
 
 let displayAppearance = NSAppearance(named: .darkAqua)
-let inkColor = NSColor(srgbRed: 1, green: 0.73, blue: 0.31, alpha: 1)
-let brightInk = NSColor(srgbRed: 1, green: 0.86, blue: 0.57, alpha: 1)
-let screenColor = NSColor(srgbRed: 0.055, green: 0.041, blue: 0.025, alpha: 1)
+let inkColor = NSColor(srgbRed: 0.86, green: 0.87, blue: 0.88, alpha: 1)
+let brightInk = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
+let screenColor = NSColor(srgbRed: 0.04, green: 0.041, blue: 0.043, alpha: 1)
+
+func surface(_ amount: CGFloat) -> NSColor {
+    screenColor.blended(withFraction: amount, of: inkColor) ?? screenColor
+}
+
+extension NSView {
+    func phosphorFade() {
+        guard !UserDefaults.standard.bool(forKey: "reading"),
+              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, crtProfile != .comfort else { return }
+        wantsLayer = true
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0.38
+        fade.toValue = 1
+        fade.duration = 0.12
+        fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        layer?.add(fade, forKey: "phosphorFade")
+    }
+}
 
 // The terminal, cursor and instrument panel share one luminous surface.
 // Keep the glass above it so the raster stays crisp after light diffusion.
@@ -16,7 +34,10 @@ final class Glass: NSView {
         var bytes = Data(count: side * side * 4)
         for index in stride(from: 3, to: bytes.count, by: 4) {
             state = state &* 1_664_525 &+ 1_013_904_223
-            bytes[index] = UInt8((state >> 16) * UInt32(peak) >> 16)
+            let pixel = index / 4
+            let stagger = ((pixel % side) + (pixel / side) / 2) % 2
+            let random = (state >> 16) * UInt32(peak) >> 16
+            bytes[index] = UInt8(random) + (stagger == 0 ? peak / 3 : 0)
         }
         return CGImage(
             width: side, height: side, bitsPerComponent: 8, bitsPerPixel: 32,
@@ -25,12 +46,45 @@ final class Glass: NSView {
             provider: CGDataProvider(data: bytes as CFData)!, decode: nil,
             shouldInterpolate: true, intent: .defaultIntent)!
     }
+    // Stagger the emitting grains at device-pixel scale. A black alpha mask
+    // modulates lit strokes in proportion to their brightness, without adding
+    // white noise to unlit glass. Precompute both tiles once for all windows.
     private static let grain = noise(256, peak: 11, seed: 17)
+    private static let phosphor = noise(256, peak: 17, seed: 97)
     private static let falloff = CGGradient(
         colorSpace: CGColorSpaceCreateDeviceGray(),
         colorComponents: [0, 1, 0, 0.84, 0, 0.5, 0, 0.16, 0, 0],
         locations: [0, 0.25, 0.5, 0.75, 1], count: 5)!
     private let drift = CALayer()
+
+    // Four small filtered regions keep the working area at native resolution.
+    private let corners: [CALayer] = (0..<4).map { i in
+        let corner = CALayer()
+        corner.backgroundFilters = [CIFilter(name: "CIGaussianBlur", parameters: [kCIInputRadiusKey: 1.1])].compactMap { $0 }
+        let mask = CAGradientLayer()
+        mask.type = .radial
+        mask.startPoint = P(x: i % 2, y: i / 2)
+        mask.endPoint = P(x: 1 - i % 2, y: 1 - i / 2)
+        mask.colors = [0.42, 0.18, 0].map { NSColor.black.withAlphaComponent($0).cgColor }
+        mask.locations = [0, 0.44, 1]
+        corner.mask = mask
+        return corner
+    }
+
+    override func layout() {
+        super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let w = min(170, bounds.width * 0.21)
+        let h = min(130, bounds.height * 0.28)
+        for (i, corner) in corners.enumerated() {
+            if corner.superlayer == nil { layer?.insertSublayer(corner, at: 0) }
+            corner.frame = R(x: i.isMultiple(of: 2) ? 0 : bounds.width - w,
+                             y: i < 2 ? 0 : bounds.height - h, width: w, height: h)
+            corner.mask?.frame = corner.bounds
+        }
+        CATransaction.commit()
+    }
 
     private func texture(_ c: CGContext, density: CGFloat) {
         c.saveGState()
@@ -38,7 +92,8 @@ final class Glass: NSView {
         let side = 256 / density
         c.interpolationQuality = .none
         c.setAlpha(crtProfile.defaults.grain)
-        c.draw(Self.grain, in: R(x: 0, y: 0, width: side, height: side), byTiling: true)
+        let tile = crtProfile == .comfort || density < 2 ? Self.grain : Self.phosphor
+        c.draw(tile, in: R(x: 0, y: 0, width: side, height: side), byTiling: true)
 
         c.setAlpha(1)
         // Overlap soft gradients at two scales, fixed in glass coordinates.
@@ -78,6 +133,8 @@ final class Glass: NSView {
         let wave = 0.7 * sin(time * 0.31) + 0.3 * sin(time * 0.17)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        let soften = crtProfile != .comfort && UserDefaults.standard.bool(forKey: "phosphorVariation")
+        for corner in corners { corner.isHidden = !soften }
         if drift.superlayer == nil {
             drift.backgroundColor = NSColor.black.cgColor
             drift.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
@@ -113,33 +170,27 @@ final class Glass: NSView {
             colorsSpace: CGColorSpaceCreateDeviceRGB(),
             colors: [
                 inkColor.withAlphaComponent(0.022).cgColor, NSColor.black.withAlphaComponent(0).cgColor,
-                NSColor.black.withAlphaComponent(0.12).cgColor,
-                NSColor.black.withAlphaComponent(0.56).cgColor,
-            ] as CFArray, locations: [0, 0.55, 0.78, 1])!
+                NSColor.black.withAlphaComponent(0.095).cgColor,
+                NSColor.black.withAlphaComponent(0.36).cgColor,
+            ] as CFArray, locations: [0, 0.42, 0.72, 1])!
         c.drawRadialGradient(
             tint, startCenter: .zero, startRadius: 0, endCenter: .zero, endRadius: 1.42,
             options: .drawsAfterEndLocation)
         c.restoreGState()
-        // A faint reflection along the curved upper lip, clear of the text.
-        if crtProfile == .balanced, UserDefaults.standard.bool(forKey: "phosphorVariation") {
-            c.saveGState()
-            c.translateBy(x: bounds.midX, y: 4)
-            c.scaleBy(x: bounds.width * 0.49, y: 26)
-            let reflection = CGGradient(
-                colorsSpace: CGColorSpaceCreateDeviceRGB(),
-                colors: [NSColor.white.withAlphaComponent(0.042).cgColor,
-                         NSColor.white.withAlphaComponent(0).cgColor] as CFArray,
-                locations: [0, 1])!
-            c.drawRadialGradient(reflection, startCenter: .zero, startRadius: 0, endCenter: .zero, endRadius: 1,
-                                 options: [])
-            c.restoreGState()
+        // Broad off-axis reflections on the upper shoulders of the glass.
+        if crtProfile != .comfort, UserDefaults.standard.bool(forKey: "phosphorVariation") {
+            for (x, strength) in [(CGFloat(0.14), CGFloat(0.044)), (0.91, 0.030)] {
+                c.saveGState()
+                c.translateBy(x: bounds.width * x, y: -9)
+                c.scaleBy(x: bounds.width * 0.38, y: min(144, bounds.height * 0.22))
+                let reflection = CGGradient(colorSpace: CGColorSpaceCreateDeviceGray(),
+                    colorComponents: [1, strength, 1, strength * 0.3, 1, 0],
+                    locations: [0, 0.48, 1], count: 3)!
+                c.drawRadialGradient(reflection, startCenter: .zero, startRadius: 0,
+                                     endCenter: .zero, endRadius: 1, options: [])
+                c.restoreGState()
+            }
         }
-        // Block bloom outside the rounded phosphor area.
-        let rim = NSBezierPath(rect: bounds)
-        rim.append(NSBezierPath(roundedRect: bounds.insetBy(dx: 4, dy: 4), xRadius: 44, yRadius: 44))
-        rim.windingRule = .evenOdd
-        NSColor.black.setFill()
-        rim.fill()
     }
 }
 
@@ -164,7 +215,7 @@ extension Console {
         let variation = UserDefaults.standard.bool(forKey: "phosphorVariation")
         // The wider bloom collects more light around dense groups of bright glyphs.
         // Bias Balanced toward the outer halo to keep small punctuation distinct.
-        let highlights = crtProfile == .balanced ? (1.6, 0.12) : (2.2, 0.19)
+        let highlights = crtProfile == .balanced ? (1.5, 0.105) : (2.2, 0.19)
         let halo = (7.5, (variation ? 0.16 : 0.14) + (crtProfile == .balanced ? 0.07 : 0))
         var filters: [CIFilter] = [highlights, halo].compactMap {
             radius, intensity in
@@ -173,6 +224,19 @@ extension Console {
                 parameters: [
                     kCIInputRadiusKey: radius, kCIInputIntensityKey: intensity * gain,
                 ])
+        }
+        // Compress midtones before scattering light and restore them afterward.
+        // This favors bright strokes over dim labels without blurring the source.
+        if variation, gain > 0 {
+            func curve(_ amount: CGFloat) -> CIFilter? {
+                let v = CIVector(x: 0, y: 1 - amount, z: amount, w: 0)
+                return CIFilter(name: "CIColorPolynomial", parameters: [
+                    "inputRedCoefficients": v, "inputGreenCoefficients": v, "inputBlueCoefficients": v])
+            }
+            if let threshold = curve(0.24), let restore = curve(-0.24) {
+                filters.insert(threshold, at: 0)
+                filters.append(restore)
+            }
         }
         // Offset the mean attenuation of the texture in linear light.
         if variation, let exposure = CIFilter(name: "CIExposureAdjust", parameters: [kCIInputEVKey: 0.26]) {
@@ -186,8 +250,21 @@ extension Console {
         display.wantsLayer = true
         wantsLayer = true
         autoresizingMask = [.width, .height]
+        backdrop.frame = bounds
+        backdrop.autoresizingMask = [.width, .height]
+        backdrop.blendingMode = .behindWindow
+        // Mix the native blur with desktop detail independently of the opacity tint.
+        backdrop.alphaValue = 0.5
+        backdrop.material = .hudWindow
+        backdrop.state = .active
+        display.addSubview(backdrop)
+        tint.frame = bounds
+        tint.autoresizingMask = [.width, .height]
+        tint.wantsLayer = true
+        display.addSubview(tint)
         display.addSubview(self)
-        addSubview(runner)
+        meters.wantsLayer = true
+        addSubview(meters)
         needsLayout = true
         contentFilters = phosphorFilters()
         let glass = Glass(frame: bounds)
@@ -196,6 +273,7 @@ extension Console {
         glass.wantsLayer = true
         glass.autoresizingMask = [.width, .height]
         display.addSubview(glass)
+        glass.needsLayout = true
         glass.updateDrift()
         return display
     }

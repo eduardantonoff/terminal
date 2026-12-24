@@ -1,17 +1,20 @@
 import AppKit
 import Quartz
+import CoreServices
 
 extension Console {
     @objc func toggleBrowser() {
         if let browser {
             browser.removeFromSuperview()
             self.browser = nil
-            shell.focus()
+            if let previewView { window?.makeFirstResponder(previewView.focusTarget) }
+            else { shell.focus() }
         } else {
             let panel = FileBrowser(console: self)
             browser = panel
             addSubview(panel)
             panel.sync()
+            if let previewView { panel.revealFile(previewView.file) }
         }
         needsLayout = true
     }
@@ -22,9 +25,43 @@ extension Console {
     }
 }
 
-private final class BrowserRow: NSTableRowView {
+private final class BrowserCell: NSTableCellView {
+    private let stats = NSTextField(labelWithString: "")
+    var expanded = false { didSet { needsLayout = true } }
+
+    func configure(_ change: Change, expanded: Bool) {
+        self.expanded = expanded
+        guard !change.status.isEmpty else { return }
+        let text = NSMutableAttributedString()
+        func append(_ value: String, alpha: CGFloat) {
+            text.append(NSAttributedString(string: value, attributes: [
+                .font: displayFont(10), .foregroundColor: inkColor.withAlphaComponent(alpha)]))
+        }
+        if change.added > 0 { append("+\(change.added) ", alpha: 0.88) }
+        if change.removed > 0 { append("−\(change.removed) ", alpha: 0.7) }
+        append(change.status, alpha: 1)
+        stats.attributedStringValue = text
+        stats.sizeToFit()
+        addSubview(stats)
+    }
+
+    override func layout() {
+        super.layout()
+        stats.isHidden = expanded
+        let width = expanded || stats.superview == nil ? 0 : stats.frame.width
+        stats.setFrameOrigin(P(x: bounds.width - width, y: floor((bounds.height - stats.frame.height) / 2)))
+        textField?.frame = R(x: 19, y: 4, width: max(0, bounds.width - 21 - width), height: 19)
+    }
+}
+
+final class BrowserRow: NSTableRowView {
+    var depth = 0
     var hover = false { didSet { needsDisplay = true } }
     override func drawBackground(in dirtyRect: NSRect) {
+        inkColor.withAlphaComponent(0.11).setFill()
+        for level in 0..<depth {
+            R(x: CGFloat(level * 10 + 8), y: 0, width: 1, height: bounds.height).fill()
+        }
         if hover {
             inkColor.withAlphaComponent(0.07).setFill()
             bounds.fill()
@@ -61,6 +98,7 @@ private final class BrowserOutline: NSOutlineView, QLPreviewPanelDataSource {
     }
     override func keyDown(with event: NSEvent) {
         switch event.keyCode {
+        case 126 where event.modifierFlags.contains(.command): browser?.parentFolder()
         case 49: browser?.preview()
         case 36: browser?.openItem()
         case 53: browser?.console?.shell.focus()
@@ -93,17 +131,66 @@ final class FileBrowser: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
     private let grip = BrowserGrip()
     private let title = NSTextField(labelWithString: "")
     private let message = NSTextField(wrappingLabelWithString: "")
-    private var controls = [NSButton]()
+    private let eye = NSButton()
+    private(set) var search: ProjectSearch? {
+        didSet {
+            for item in [title, scroll, eye, message] as [NSView] {
+                item.alphaValue = search == nil ? 1 : 0
+            }
+        }
+    }
+    private var reveal: URL?
+    func startSearch() {
+        guard let root, let console else { NSSound.beep(); return }
+        if search == nil {
+            let panel = ProjectSearch(console: console, root: root, includeHidden: showsHidden)
+            search = panel
+            addSubview(panel)
+            panel.phosphorFade()
+            needsLayout = true
+        }
+        search?.focus()
+    }
+
+    func endSearch() {
+        search?.removeFromSuperview()
+        search = nil
+        guard let console else { return }
+        if let preview = console.previewView {
+            window?.makeFirstResponder(preview.focusTarget)
+            revealFile(preview.file)
+        } else { console.shell.focus() }
+    }
+
+    func revealFile(_ file: URL) {
+        guard let root, file.pathComponents.starts(with: root.pathComponents) else { return }
+        var dir = file.deletingLastPathComponent()
+        while dir.pathComponents.count > root.pathComponents.count {
+            expanded.insert(dir)
+            dir.deleteLastPathComponent()
+        }
+        reveal = file
+        if let snapshot, nodes[file] != nil {
+            apply(snapshot, root: root)
+        } else {
+            reload()
+        }
+    }
+
     private var root: URL?
     private var expanded = Set<URL>()
     private var showsHidden = false
     private var snapshot: BrowserTree?
     private var nodes = [URL: BrowserEntry]()
     private var items = [URL: NSURL]()
-    private var loading = false
-    private var pending = false
+    private var settled: BrowserTree?
+    private var loading: BlockOperation?
+    private var pendingPaths = Set<String>()
+    private var needsRescan = false
+    private weak var initialPreview: FilePreview?
     private var restoring = false
-    private var nextPoll = Date.distantPast
+    private var watch: BrowserWatch?
+    private var retryAfter = Date.distantPast
 
     init(console: Console) {
         self.console = console
@@ -118,20 +205,16 @@ final class FileBrowser: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
         addSubview(grip)
         addSubview(scroll)
         addSubview(message)
-        for (symbol, tip, action) in [
-            ("arrow-up", "Go to parent folder", #selector(parentFolder)),
-            ("eye", "Toggle hidden files (⇧⌘.)", #selector(toggleHidden)),
-            ("refresh-cw", "Refresh", #selector(reload)),
-        ] {
-            let button = NSButton(image: Self.icon(symbol), target: self, action: action)
-            button.isBordered = false
-            button.contentTintColor = inkColor
-            button.toolTip = tip
-            button.setAccessibilityLabel(tip)
-            button.imageScaling = .scaleNone
-            controls.append(button)
-            addSubview(button)
-        }
+        eye.image = Self.icon("eye")
+        eye.title = ""
+        eye.target = self
+        eye.action = #selector(toggleHidden)
+        eye.isBordered = false
+        eye.contentTintColor = inkColor
+        eye.toolTip = "Toggle hidden files (⇧⌘.)"
+        eye.setAccessibilityLabel("Show hidden files")
+        eye.imageScaling = .scaleNone
+        addSubview(eye)
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("name"))
         tree.addTableColumn(column)
         tree.outlineTableColumn = column
@@ -140,12 +223,13 @@ final class FileBrowser: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
         tree.style = .plain
         tree.backgroundColor = .clear
         tree.rowHeight = 27
-        tree.indentationPerLevel = 14
+        tree.indentationPerLevel = 10
         tree.intercellSpacing = .zero
         tree.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
         tree.delegate = self
         tree.dataSource = self
         tree.target = self
+        tree.action = #selector(clickFile)
         tree.doubleAction = #selector(doubleClick)
         tree.setAccessibilityLabel("Project files")
         tree.setDraggingSourceOperationMask(.copy, forLocal: true)
@@ -160,11 +244,10 @@ final class FileBrowser: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
     override func layout() {
         super.layout()
         let w = bounds.width - 14
+        search?.frame = R(x: 0, y: 0, width: max(0, w), height: bounds.height)
         grip.frame = R(x: bounds.width - 9, y: 0, width: 9, height: bounds.height)
-        for (i, x) in [CGFloat(0), w - 54, w - 27].enumerated() {
-            controls[i].frame = R(x: x, y: 0, width: 27, height: 29)
-        }
-        title.frame = R(x: 32, y: 5, width: max(0, w - 90), height: 21)
+        eye.frame = R(x: w - 27, y: 0, width: 27, height: 29)
+        title.frame = R(x: 6, y: 5, width: max(0, w - 38), height: 21)
         scroll.frame = R(x: 0, y: 38, width: max(0, w), height: max(0, bounds.height - 38))
         message.frame = R(x: 6, y: 45, width: max(0, w - 12), height: 85)
         tree.sizeLastColumnToFit()
@@ -175,13 +258,22 @@ final class FileBrowser: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
         let shell = console.shell
         let url = shell.remote ? nil : URL(fileURLWithPath: shell.directory, isDirectory: true)
         if root != url || title.stringValue.isEmpty {
+            search?.removeFromSuperview()
+            search = nil
+            reveal = nil
             root = url
             title.stringValue = url?.lastPathComponent ?? "Remote"
             title.toolTip = url?.path
-            controls.forEach { $0.isEnabled = url != nil }
-            controls[0].isEnabled = url != nil && url?.path != "/"
+            watch = nil
+            eye.isEnabled = url != nil
             expanded.removeAll()
             snapshot = nil
+            settled = nil
+            initialPreview = nil
+            loading?.cancel()
+            loading = nil
+            pendingPaths.removeAll()
+            needsRescan = false
             nodes.removeAll()
             items.removeAll()
             tree.deselectAll(nil)
@@ -190,63 +282,136 @@ final class FileBrowser: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
             message.stringValue = url == nil ? "Local files unavailable in remote sessions." : ""
             message.isHidden = false
             reload()
-        } else if Date() >= nextPoll && !loading {
+        } else if watch == nil && loading == nil && Date() >= retryAfter {
+            // Retry only if a volume could not start a stream.
             reload()
         }
     }
     @objc func toggleHidden() {
+        if search != nil { endSearch() }
         showsHidden.toggle()
-        controls[1].image = Self.icon(showsHidden ? "eye-off" : "eye")
+        settled = nil
+        eye.setAccessibilityLabel(showsHidden ? "Hide hidden files" : "Show hidden files")
+        eye.image = Self.icon(showsHidden ? "eye-off" : "eye")
         reload()
     }
-    @objc private func reload() {
+    func reconcile() { changed([]) }
+
+    private func changed(_ paths: [String]) {
+        guard let watch, let snapshot, snapshot.requiresRefresh(paths) else { return }
+        if paths.isEmpty || pendingPaths.count + paths.count > 512 { needsRescan = true }
+        if !needsRescan { pendingPaths.formUnion(paths) }
+        watch.schedule { [weak self] in self?.refreshChanges() }
+    }
+
+    private func refreshChanges() {
+        guard loading == nil else { return }
+        if needsRescan { reload() }
+        else if !pendingPaths.isEmpty { reload(.events(pendingPaths)) }
+    }
+
+    private func reload(_ request: BrowserTree.Update = .full) {
         guard let root else { return }
-        guard !loading else {
-            pending = true
-            return
-        }
-        loading = true
+        let previous = settled
         let folders = expanded
-        let showHidden = showsHidden
-        DispatchQueue.global(qos: .utility).async { [weak self] in
-            let data = BrowserTree(root: root, expanded: folders, hidden: showHidden)
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                self.loading = false
-                self.nextPoll = Date().addingTimeInterval(8)
-                if self.pending {
-                    self.pending = false
-                    self.reload()
-                    return
+        let hidden = showsHidden
+        let since = FSEventsGetCurrentEventId()
+        // A new navigation supersedes an older request. Never lose an event
+        // that the superseded request was responsible for processing.
+        var update = request
+        if loading != nil || previous == nil || needsRescan || (request == .expand && !pendingPaths.isEmpty) {
+            update = .full
+        }
+        loading?.cancel()
+        let work = BlockOperation()
+        loading = work
+        pendingPaths.removeAll()
+        needsRescan = false
+        let missing = folders.union([root]).subtracting(previous?.children.keys.map { $0 } ?? [])
+        if !missing.isEmpty {
+            DispatchQueue.global(qos: .userInitiated).async { [weak self, weak work] in
+                guard work?.isCancelled == false else { return }
+                let listing = BrowserTree(root: root, expanded: folders, hidden: hidden, previous: previous, update: .listing)
+                DispatchQueue.main.async { [weak self, weak work] in
+                    guard let self, let work, self.loading === work else { return }
+                    self.apply(listing, root: root)
                 }
-                guard self.root == root, self.snapshot != data else { return }
-                self.apply(data, root: root)
             }
         }
+        let mode = update
+        work.addExecutionBlock { [weak self, weak work] in
+            guard work?.isCancelled == false else { return }
+            let data = BrowserTree(root: root, expanded: folders, hidden: hidden, previous: previous, update: mode)
+            DispatchQueue.main.async { [weak self, weak work] in
+                guard let self, let work, self.loading === work else { return }
+                self.loading = nil
+                let changed: ([String]) -> Void = { [weak self] paths in
+                    guard let self, self.root == root else { return }
+                    self.changed(paths)
+                }
+                if self.watch?.paths != data.watchPaths {
+                    self.watch = BrowserWatch(paths: data.watchPaths, since: since, changed: changed)
+                    self.retryAfter = Date().addingTimeInterval(5)
+                }
+                self.watch?.update(data, changed: changed)
+                self.settled = data
+                self.apply(data, root: root)
+                if let viewer = self.initialPreview, self.console?.previewView === viewer,
+                   let entry = self.nodes[viewer.file], entry.status == "M" {
+                    self.console?.showFile(entry, repository: data.repository)
+                }
+                self.initialPreview = nil
+                self.refreshChanges()
+            }
+        }
+        DispatchQueue.global(qos: .utility).async { work.start() }
     }
 
     private func apply(_ data: BrowserTree, root: URL) {
-        let selection = selected?.url
+        let previous = snapshot
+        let changed = data.children.keys.filter { previous?.children[$0] != data.children[$0] }
+        let removed = previous?.children.keys.filter { data.children[$0] == nil } ?? []
+        snapshot = data
+        guard !changed.isEmpty || !removed.isEmpty || reveal != nil || previous?.errors != data.errors else { return }
+        let selection = reveal ?? selected?.url ?? console?.previewView?.file
         let origin = scroll.contentView.bounds.origin
         restoring = true
         defer { restoring = false }
-        snapshot = data
-        nodes.removeAll(keepingCapacity: true)
-        for entries in data.children.values {
-            for entry in entries { nodes[entry.url] = entry }
+        for folder in changed + removed {
+            let kept = Set(data.children[folder]?.map(\.url) ?? [])
+            for entry in previous?.children[folder] ?? [] {
+                nodes[entry.url] = nil
+                if !kept.contains(entry.url) { items[entry.url] = nil }
+            }
         }
-        items = nodes.mapValues { $0.url as NSURL }
+        for folder in changed {
+            for entry in data.children[folder] ?? [] {
+                nodes[entry.url] = entry
+                if items[entry.url] == nil { items[entry.url] = entry.url as NSURL }
+            }
+        }
         expanded = expanded.filter { nodes[$0]?.folder == true }
-        tree.reloadData()
+        if changed.contains(root) || removed.contains(root) || previous == nil {
+            tree.reloadData()
+        } else {
+            for folder in changed + removed {
+                if let item = items[folder], tree.isItemExpanded(item) {
+                    tree.reloadItem(item, reloadChildren: true)
+                }
+            }
+        }
         for url in expanded.sorted(by: { $0.path.count < $1.path.count }) {
-            if let item = items[url], tree.row(forItem: item) >= 0 { tree.expandItem(item) }
+            if let item = items[url], tree.row(forItem: item) >= 0, !tree.isItemExpanded(item) { tree.expandItem(item) }
         }
         if let selection, let item = items[selection], tree.row(forItem: item) >= 0 {
             tree.selectRowIndexes(IndexSet(integer: tree.row(forItem: item)), byExtendingSelection: false)
         } else {
             tree.deselectAll(nil)
         }
-        scroll.contentView.scroll(to: origin)
+        if let reveal, let item = items[reveal], tree.row(forItem: item) >= 0 {
+            tree.scrollRowToVisible(tree.row(forItem: item))
+        } else { scroll.contentView.scroll(to: origin) }
+        reveal = nil
         message.isHidden = tree.numberOfRows > 0
         message.stringValue = data.errors[root] ?? "Empty folder"
     }
@@ -280,10 +445,16 @@ final class FileBrowser: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
                 as? NSTableCellView
         {
             cell.imageView?.image = Self.icon(open ? "folder-open" : "folder")
+            (cell as? BrowserCell)?.expanded = open
         }
-        reload()
+        // NSOutlineView can immediately reuse children of collapsed nodes.
+        if open && snapshot?.children[url] == nil { reload(.expand) }
     }
-    func outlineView(_ view: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? { BrowserRow() }
+    func outlineView(_ view: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? {
+        let row = BrowserRow()
+        row.depth = max(0, view.level(forItem: item))
+        return row
+    }
     private static var icons = [String: NSImage]()
     private static func icon(_ name: String) -> NSImage {
         if let cached = icons[name] { return cached }
@@ -317,32 +488,35 @@ final class FileBrowser: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
     }
     func outlineView(_ view: NSOutlineView, viewFor column: NSTableColumn?, item: Any) -> NSView? {
         guard let url = item as? URL, let node = nodes[url] else { return nil }
-        let cell = NSTableCellView(frame: R(x: 0, y: 0, width: 200, height: 27))
+        let cell = BrowserCell(frame: R(x: 0, y: 0, width: 200, height: 27))
         let image = NSImageView(
             image: Self.icon(
                 node.folder ? (view.isItemExpanded(item) ? "folder-open" : "folder") : symbol(url)))
-        image.frame = R(x: 3, y: 5, width: 16, height: 16)
+        image.frame = R(x: 1, y: 6, width: 14, height: 14)
         image.contentTintColor = node.folder ? inkColor : brightInk.withAlphaComponent(0.86)
-        let label = NSTextField(labelWithString: url.lastPathComponent)
+        let label = NSTextField(labelWithString: node.compactName ?? url.lastPathComponent)
         label.font = displayFont(13, bold: node.folder)
         label.textColor = node.folder ? brightInk : inkColor.withAlphaComponent(node.deleted ? 0.45 : 0.94)
         label.lineBreakMode = .byTruncatingMiddle
-        label.frame = R(x: 25, y: 4, width: node.status.isEmpty ? 171 : 149, height: 19)
-        label.autoresizingMask = [.width]
+        if !node.folder, !url.pathExtension.isEmpty {
+            let name = NSMutableAttributedString(attributedString: label.attributedStringValue)
+            let length = url.pathExtension.utf16.count + 1
+            if name.length > length {
+                name.addAttribute(.foregroundColor, value: inkColor.withAlphaComponent(node.deleted ? 0.34 : 0.64),
+                                  range: NSRange(location: name.length - length, length: length))
+                label.attributedStringValue = name
+            }
+        }
+        if node.ignored {
+            label.alphaValue = 0.51
+            image.alphaValue = 0.51
+        }
         cell.addSubview(image)
         cell.addSubview(label)
         cell.imageView = image
         cell.textField = label
         cell.toolTip = snapshot?.errors[url] ?? url.path
-        if !node.status.isEmpty {
-            let mark = NSTextField(labelWithString: node.status)
-            mark.frame = R(x: 181, y: 4, width: 17, height: 18)
-            mark.autoresizingMask = [.minXMargin]
-            mark.font = displayFont(12, bold: true)
-            mark.textColor = node.status == "A" ? brightInk : inkColor
-            mark.toolTip = ["A": "Added or new", "M": "Modified", "D": "Deleted"][node.status]
-            cell.addSubview(mark)
-        }
+        cell.configure(node.change, expanded: view.isItemExpanded(item))
         return cell
     }
     private var selected: BrowserEntry? {
@@ -353,8 +527,8 @@ final class FileBrowser: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
         guard let selected, !selected.deleted else { return nil }
         return selected.url
     }
-    @objc private func parentFolder() {
-        if let root { navigate(root.deletingLastPathComponent()) }
+    fileprivate func parentFolder() {
+        if let root, root.path != "/" { navigate(root.deletingLastPathComponent()) }
     }
     private func navigate(_ url: URL) {
         guard let shell = console?.shell, shell.atPrompt, !shell.remote,
@@ -363,15 +537,29 @@ final class FileBrowser: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
             NSSound.beep()
             return
         }
+        console?.closePreview(focus: false)
         shell.focus()
         shell.terminal.send(txt: "_PROMPT_CD_" + Data(url.path.utf8).base64EncodedString() + "\u{1b}[99~")
     }
+    @objc private func clickFile() {
+        guard tree.clickedRow >= 0 else { return }
+        if let selected, !selected.folder { openItem() }
+    }
     @objc private func doubleClick() { if tree.clickedRow >= 0 { openItem() } }
     @objc fileprivate func openItem() {
+        guard let selected else { return }
+        if selected.folder {
+            if let url = liveURL { navigate(url) }
+        } else if let preview = console?.previewView, preview.file == selected.url, !(preview is DiffViewer) {
+            window?.makeFirstResponder(preview.focusTarget)
+        } else {
+            console?.showFile(selected, repository: snapshot?.repository)
+            if settled == nil { initialPreview = console?.previewView }
+        }
+    }
+    @objc private func openExternally() {
         guard let url = liveURL else { return }
-        if selected?.folder == true {
-            navigate(url)
-        } else if FileManager.default.isExecutableFile(atPath: url.path) {
+        if FileManager.default.isExecutableFile(atPath: url.path) {
             openWithEditor("com.apple.TextEdit")
         } else {
             NSWorkspace.shared.open(url)
@@ -387,7 +575,7 @@ final class FileBrowser: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
     @objc private func editor(_ sender: NSMenuItem) {
         if let id = sender.representedObject as? String { openWithEditor(id) }
     }
-    @objc fileprivate func preview() {
+    @objc func preview() {
         guard liveURL != nil, let panel = QLPreviewPanel.shared() else { return }
         if panel.isVisible {
             panel.orderOut(nil)
@@ -414,9 +602,8 @@ final class FileBrowser: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
         }
         if liveURL != nil {
             let folder = selected?.folder == true
-            add(
-                folder ? "Change Directory" : "Open", #selector(openItem),
-                folder ? "terminal" : "arrow.up.forward.app")
+            if folder { add("Change Directory", #selector(openItem), "terminal") }
+            else { add("Open Externally", #selector(openExternally), "arrow.up.forward.app") }
             for (name, id) in [
                 ("VS Code", "com.microsoft.VSCode"), ("Cursor", "com.todesktop.230313mzl4w4u92"),
             ] where NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) != nil {
@@ -437,8 +624,8 @@ final class FileBrowser: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
         return menu
     }
     @objc private func showDiff() {
-        guard let file = selected?.url, let window else { return }
-        DiffViewer.open(file, in: window)
+        guard let selected, !selected.folder, !selected.status.isEmpty, let repo = snapshot?.repository else { return }
+        console?.showFile(selected, repository: repo, forceDiff: true)
     }
     @objc private func copyPath() {
         guard let url = selected?.url ?? root else { return }

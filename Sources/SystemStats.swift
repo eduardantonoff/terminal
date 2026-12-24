@@ -7,7 +7,21 @@ struct SystemStats {
     private(set) var ram: Double?
     private(set) var diskFree: Double?
 
-    mutating func sample() {
+    // Window refreshes run on the main thread. Share a single CPU tick delta.
+    private static var shared = SystemStats()
+    private static var sampledAt = -Double.infinity
+    private var diskSampledAt = -Double.infinity
+
+    static func latest() -> SystemStats {
+        let now = ProcessInfo.processInfo.systemUptime
+        if now - sampledAt >= 0.8 {
+            shared.sample(at: now)
+            sampledAt = now
+        }
+        return shared
+    }
+
+    private mutating func sample(at now: Double) {
         let host = mach_host_self()
         defer { mach_port_deallocate(mach_task_self_, host) }
         var load = host_cpu_load_info_data_t()
@@ -42,6 +56,8 @@ struct SystemStats {
             ram = min(1, used * Double(vm_kernel_page_size) / Double(ProcessInfo.processInfo.physicalMemory))
         }
 
+        guard now - diskSampledAt >= 5 else { return }
+        diskSampledAt = now
         let volume = try? FileManager.default.homeDirectoryForCurrentUser.resourceValues(
             forKeys: [.volumeAvailableCapacityKey, .volumeTotalCapacityKey])
         if let free = volume?.volumeAvailableCapacity, let total = volume?.volumeTotalCapacity, total > 0 {

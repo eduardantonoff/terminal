@@ -50,8 +50,8 @@ final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUserN
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.appearance = displayAppearance
-        window.backgroundColor = screenColor
         window.contentView = console.makeDisplay()
+        console.applyOpacity()
         window.contentMinSize = NSSize(width: 570, height: 360)
         window.center()
         if let frame = state?.frame {
@@ -77,7 +77,7 @@ final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUserN
         previous = states
     }
     private func route(_ console: Console) {
-        for group in [appMenu, session, jump, edit, viewMenu] {
+        for group in [appMenu, session, jump, edit, viewMenu, profileMenu, opacityMenu] {
             for item in group.items where item.identifier?.rawValue == "PromptCommand" {
                 item.target = console
             }
@@ -99,6 +99,17 @@ final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUserN
         guard let window = notification.object as? PromptWindow else { return }
         route(window.terminalConsole)
         if !window.terminalConsole.tabs.isEmpty { window.terminalConsole.refresh() }
+        window.terminalConsole.browser?.reconcile()
+    }
+    // Return the native buttons to AppKit before the full-screen transition.
+    func windowWillEnterFullScreen(_ notification: Notification) {
+        (notification.object as? PromptWindow)?.terminalConsole.usesSystemTitlebar = true
+    }
+    func windowDidFailToEnterFullScreen(_ window: NSWindow) {
+        (window as? PromptWindow)?.terminalConsole.usesSystemTitlebar = false
+    }
+    func windowDidExitFullScreen(_ notification: Notification) {
+        (notification.object as? PromptWindow)?.terminalConsole.usesSystemTitlebar = false
     }
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         guard let c = (sender as? PromptWindow)?.terminalConsole else { return true }

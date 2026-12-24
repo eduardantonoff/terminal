@@ -1,0 +1,24 @@
+--- AppleTerminalView.swift
++++ AppleTerminalView.swift
+@@ -3659,0 +3660,4 @@
++            if (0x256D...0x2570).contains(item.codePoint),
++               PromptSurface.drawReplyCorner(item.codePoint, color: color, in: context,
++                   origin: cellOrigin, width: cellWidthPx, height: baseCellHeightPx,
++                   thickness: baseThicknessPx, scale: scale) { continue }
+@@ -3749,0 +3754,3 @@
++        let decay = (self as? PhosphorDisplay)?.glyphDecay
++        decay?.beginFrame(size: bounds.size, viewport: snapshot.yDisp, cellHeight: cellHeight)
++        defer { decay?.endFrame() }
+@@ -4202,0 +4210,4 @@
++                        if let decay, preparedRun.foregroundColor?.alphaComponent != 0,
++                           !preparedRun.hasExplicitBackground, prepared.segment.columnWidth == 1 {
++                            decay.record(font: ctRunFont, glyphs: runGlyphs, origins: glyphPositions)
++                        }
+@@ -4224,0 +4236 @@
++            decay?.endRow(row - snapshot.yDisp)
+@@ -4834,0 +4847,5 @@
++        if !cursor.hidden, !caretView.isHidden, caretView.frame.origin != rect.origin {
++            switch caretView.style {
++            case .blinkBar, .steadyBar: (self as? PhosphorDisplay)?.cursorMoved(from: caretView.frame, to: rect)
++            default: break }
++        }
