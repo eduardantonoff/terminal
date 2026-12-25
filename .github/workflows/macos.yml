@@ -1,0 +1,26 @@
+name: macOS checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install test tools
+        run: |
+          for tool in uv tmux; do
+            command -v "$tool" || brew install "$tool"
+          done
+      - name: Build, test and verify bundle
+        run: Scripts/verify.sh
+      - name: Test the local archive and distribution gate
+        run: |
+          Scripts/package.sh --local
+          if Scripts/package.sh --release; then
+            echo "An ad hoc build passed the distribution gate." >&2
+            exit 1
+          fi

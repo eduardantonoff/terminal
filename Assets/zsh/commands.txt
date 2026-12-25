@@ -153,11 +153,11 @@ ssh|-p|Specify the remote port
 ssh|-L|Forward a local port
 ssh|-v|Print connection diagnostics
 ssh|-N|Forward ports without a remote command
-ls|-l|Show permissions, owner, size and dates
-ls|-a|Include hidden files
 ls|-la|Show all files with details
 ls|-lh|Use readable file sizes
 ls|-lt|Sort by modification time
+ls|-l|Show permissions, owner, size and dates
+ls|-a|Include hidden files
 ls|-R|List subfolders recursively
 find|.|Search from the current folder
 find .|-name|Match a filename pattern

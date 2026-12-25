@@ -85,7 +85,7 @@ _pa_collect() {
     esac
     if [[ $scope == @ ]]; then
         for name in ${(o)${(M)${(k)commands}:#${prefix}*}}; do
-            [[ $name == "$prefix"* ]] && candidates+=("$name|Installed command")
+            [[ $name == "$prefix"* ]] && candidates+=("$name|")
         done
     fi
     for item in "${candidates[@]}"; do
@@ -99,6 +99,18 @@ _pa_collect() {
         if [[ $word == "$prefix" ]]; then ranked=("$item" "${ranked[@]}")
         elif [[ -n ${recent[$word]} ]]; then ranked+=("$item"); else common+=("$item"); fi
     done
+    # Keep Tab on the exact command. Offer common bundled flags immediately
+    # after it, ahead of unrelated executables with the same prefix.
+    if [[ $scope == @ && -n $prefix && ${ranked[1]%%|*} == "$prefix" ]]; then
+        local -a flags
+        for item in "${(@s:;:)_pa_specs[$prefix]}"; do
+            word=${item%%|*}
+            [[ $word == -[[:alnum:]-]* && $word != *[^a-zA-Z0-9-]* ]] || continue
+            flags+=("$prefix $item")
+            (( $#flags == 3 )) && break
+        done
+        ranked=("${ranked[1]}" "${flags[@]}" "${ranked[@]:1}")
+    fi
     ranked+=("${common[@]}")
     print -r -- "${(j:;:)ranked[1,40]}"
 }

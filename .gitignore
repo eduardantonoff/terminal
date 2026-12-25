@@ -6,3 +6,9 @@ Preview.png
 __pycache__/
 .env
 .env.*
+.ruff_cache/
+.venv/
+*.pyc
+*.dSYM/
+*.p12
+*.p8

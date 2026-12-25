@@ -1,0 +1,81 @@
+--- MacTerminalView.swift
++++ MacTerminalView.swift
+@@ -297,6 +297,7 @@
+     private var findBar: (any TerminalFindBar)?
+     /// What showing the find bar changed in it, to undo when it is discarded.
+     private var findBarConstraints: [NSLayoutConstraint] = []
++    private weak var findBarBottom: NSLayoutConstraint?
+     private var findBarTranslatedAutoresizingMask = true
+     /// The delayed count of matches for the find bar.
+     private var findCountTimer: Timer?
+@@ -3303,6 +3304,7 @@
+         guard let bar else {
+             return
+         }
++        positionFindBar(bar, found: outcome.found)
+         guard outcome.found else {
+             bar.setFindStatus(findFailureStatus(term, options: options))
+             if wantsCount {
+@@ -3320,5 +3322,29 @@
+         if wantsCount {
+             findCountPending = outcome.count == nil
+             scheduleFindCount(after: deferCount ? TerminalView.findCountDelay : TerminalView.findCountRefreshInterval)
++        }
++    }
++
++    // Raise the bar only when it would cover the selected match.
++    private func positionFindBar(_ bar: any TerminalFindBar, found: Bool) {
++        guard let bottom = findBarBottom, let cell = cellDimension else { return }
++        bottom.constant = 0
++        guard found else { return }
++        let size = bar.intrinsicContentSize
++        let base = CGRect(x: bounds.midX - size.width / 2, y: bounds.minY,
++                          width: size.width, height: size.height)
++        let offset: CGFloat = withTerminal { terminal in
++            let buffer = terminal.displayBuffer
++            var lift: CGFloat = 0
++            for row in (0..<terminal.rows).reversed() {
++                let y = bounds.maxY - CGFloat(row + 1) * cell.height
++                if y >= base.maxY { break }
++                guard let cols = selectedColumnsRange(row: buffer.yDisp + row, cols: terminal.cols) else { continue }
++                let hit = CGRect(x: CGFloat(cols.lowerBound) * cell.width, y: y,
++                                 width: CGFloat(cols.count) * cell.width, height: cell.height)
++                if base.intersects(hit) { lift = hit.maxY + 6 }
++            }
++            return lift
+         }
++        bottom.constant = -min(offset, max(0, bounds.height - size.height))
+     }
+@@ -3415,13 +3441,7 @@
+         addSubview(bar)
+-        // A bar too wide for the view sticks out on the left instead of
+-        // breaking its own width.
+-        let leading = bar.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 8)
+-        leading.priority = NSLayoutConstraint.Priority(999)
+-        var constraints = [
+-            bar.topAnchor.constraint(equalTo: topAnchor, constant: 8),
+-            bar.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+-            leading
+-        ]
++        let bottom = bar.bottomAnchor.constraint(equalTo: bottomAnchor)
++        findBarBottom = bottom
++        var constraints = [bottom, bar.centerXAnchor.constraint(equalTo: centerXAnchor)]
+         if size.width > 0 {
+             let width = bar.widthAnchor.constraint(equalToConstant: size.width)
+             width.priority = frameSizePriority
+@@ -3503,6 +3523,7 @@
+     private func hideFindBar() {
+         cancelFindCount()
+         findBar?.isHidden = true
++        findBarBottom?.constant = 0
+         // The highlights that the bar made active go away with it. The
+         // selection stays, and so do highlights from the host's own search.
+         clearSearchHighlights(owner: .findBar)
+@@ -3515,6 +3536,7 @@
+         if term.isEmpty {
+             cancelFindCount()
+             clearSearch(keepingHostHighlights: true)
++            findBarBottom?.constant = 0
+             bar.setFindStatus(.none)
+             return
+         }

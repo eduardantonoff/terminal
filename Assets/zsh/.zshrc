@@ -6,42 +6,9 @@ RPROMPT=''
 
 autoload -Uz add-zsh-hook
 
-# Report only structured values. Never evaluate repository text in the shell.
-_prompt_git() {
-    emulate -L zsh
-    local ref oid tracking
-    local -x LC_ALL=C GIT_NO_LAZY_FETCH=1
-    if ref=$(command git symbolic-ref -q HEAD 2>/dev/null); then
-        # Compare only the checked-out branch with its locally stored upstream.
-        tracking=$(command git for-each-ref --count=1 \
-            --format='%(upstream:remotename):%(upstream:track,nobracket)' "$ref" 2>/dev/null) || tracking=':unknown'
-        print -r -- "${ref#refs/heads/}:${tracking:-:unborn}"
-    else
-        oid=$(command git rev-parse --short HEAD 2>/dev/null) || return
-        print -r -- "@${oid}::detached"
-    fi
-}
-
-_prompt_cancel_git() {
-    if [[ -n ${_prompt_fd:-} ]]; then
-        zle -F "$_prompt_fd" 2>/dev/null
-        exec {_prompt_fd}<&-
-        unset _prompt_fd
-    fi
-}
-
-_prompt_git_ready() {
-    [[ $1 == ${_prompt_fd:-} ]] || return
-    local snapshot=''
-    IFS= read -r -u "$1" snapshot
-    _prompt_cancel_git
-    printf '\033]2;Prompt-Branch:%s\a' "$snapshot"
-}
-
 _prompt_context() {
     local result=$?
     emulate -L zsh
-    _prompt_cancel_git
     printf '\033]2;phoshor\a'
     if [[ -n ${_prompt_started:-} ]]; then
         printf '\033]133;D;%d\a' "$result"
@@ -51,18 +18,9 @@ _prompt_context() {
     # Preserve command navigation markers without printing a prompt or a badge row.
     PROMPT=$'%{\e]133;A\a\e]133;B\a%}'
     RPROMPT=''
-    local dir=$PWD
-    while [[ $dir == /* && $dir != / && ! -e $dir/.git ]]; do dir=${dir:h}; done
-    if (( $+commands[git] )) && [[ $dir != / || -n $GIT_DIR ]]; then
-        exec {_prompt_fd}< <(_prompt_git)
-        zle -F "$_prompt_fd" _prompt_git_ready
-    else
-        printf '\033]2;Prompt-Branch:\a'
-    fi
 }
 
 _prompt_before_command() {
-    _prompt_cancel_git
     _prompt_gap=1
     [[ $1 == clear || $1 == reset ]] && _prompt_gap=0
     # Only label a plain destination. Never put arguments or credentials in the title.
@@ -140,13 +98,19 @@ fi
 
 if [[ -n $PROMPT_TMUX_SESSION && $PROMPT_TMUX_SESSION != *[^a-zA-Z0-9_-]* ]]; then
     _prompt_session=$PROMPT_TMUX_SESSION
-    unset PROMPT_TMUX_SESSION
+    _prompt_reattach=${PHOSHOR_REATTACH:-}
+    unset PROMPT_TMUX_SESSION PHOSHOR_REATTACH
     if (( $+commands[tmux] )); then
-        command tmux new-session -A -s "$_prompt_session"
+        if [[ $_prompt_reattach == 1 ]]; then
+            command tmux attach-session -t "=$_prompt_session" ||
+                print -r -- "Could not restore tmux session $_prompt_session. Local shell ready."
+        else
+            command tmux new-session -A -s "$_prompt_session"
+        fi
     else
         print 'tmux unavailable in this shell. Install tmux or check PATH.'
     fi
-    unset _prompt_session
+    unset _prompt_session _prompt_reattach
 fi
 
 # Only new tabs explicitly opened from Connections get this one-shot destination.
@@ -160,6 +124,9 @@ if [[ -n ${PHOSHOR_CONNECT:-} ]]; then
             /usr/bin/ssh -M -S "$_phoshor_control" -o ControlPersist=no -- "$_phoshor_host"
         else
             /usr/bin/ssh -- "$_phoshor_host"
+        fi
+        if (( $? == 255 )); then
+            print -r -- "SSH disconnected. Use Session → Reconnect SSH… to retry."
         fi
     fi
     unset _phoshor_host _phoshor_control

@@ -17,7 +17,7 @@ import SwiftTerm
         let first = Data(UUID().uuidString.utf8)
         try store.save(first)
         let initial = try session.key()
-        try store.remove() // Simulate a second helper with no Keychain access.
+        try store.remove()  // Simulate a second helper with no Keychain access.
         let reused = try session.key()
         precondition(initial == first && reused == first)
         let next = Data(UUID().uuidString.utf8)
@@ -33,124 +33,21 @@ import SwiftTerm
         print("Saturn Keychain save, read, replace and remove passed")
     }
 
-    private func checkGitBrowser() throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        let folder = root.appendingPathComponent("Sub folder", isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
-        func git(_ args: String...) throws {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
-            process.arguments = ["-C", root.path, "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false",
-                                 "-c", "user.name=Test", "-c", "user.email=test@example.invalid"] + args
-            try process.run()
-            process.waitUntilExit()
-            precondition(process.terminationStatus == 0)
-        }
-        try git("init", "-q")
-        let file = folder.appendingPathComponent("[draft].txt")
-        try Data("old\nkeep\n".utf8).write(to: file)
-        let python = root.appendingPathComponent("pricing.py")
-        let prefix = "doc = '''\n1\n2\n3\n4\n5\n"
-        try Data((prefix + "old\n'''\n").utf8).write(to: python)
-        try git("add", ".")
-        try git("commit", "-qm", "Initial")
-        try Data("new\nextra\nkeep\n".utf8).write(to: file)
-        try Data("staged\n".utf8).write(to: folder.appendingPathComponent("new.txt"))
-        try git("add", "Sub folder/new.txt")
-        let updated = prefix + "new\n'''\n@cache\ndef total(x: int):\n\treturn f'🛒 {round(x, 2)}'  # price\n"
-        try Data(updated.utf8).write(to: python)
-        let tree = BrowserTree(root: root, expanded: [folder], hidden: false)
-        let first = BrowserTree(root: root, expanded: [], hidden: false, update: .listing)
-        precondition(first.repository == nil && first.children[root]?.first?.change == Change())
-        let base = BrowserTree(root: root, expanded: [], hidden: false)
-        let expanded = BrowserTree(root: root, expanded: [folder], hidden: false, previous: base, update: .expand)
-        precondition(expanded.children == tree.children)
-        let totals = tree.children[root]?.first?.change
-        precondition(totals?.added == 3 && totals?.removed == 1)
-        let entry = tree.children[folder]!.first { $0.url.lastPathComponent == "[draft].txt" }!
-        let source = tree.children[root]!.first { $0.url.lastPathComponent == "pricing.py" }!
-        let content = SourceContent(entry: source, repository: nil)
-        precondition(content.string == updated)
-        precondition(content.spans.contains {
-            $0.tone == .function && (updated as NSString).substring(with: $0.range) == "round"
-        })
-        let diff = GitChanges.diffRows(root, file: source)
-        let old = diff.compactMap(\.left).first { $0.text == "old" }!
-        precondition(old.spans.first?.tone == .string)
-        let right = diff.compactMap(\.right)
-        precondition(right.first { $0.text == "new" }?.spans.first?.tone == .string)
-        precondition(right.flatMap(\.spans).contains { $0.tone == .decorator })
-        let last = right.last!
-        let function = last.spans.first { $0.tone == .function }!
-        precondition((last.text as NSString).substring(with: function.range) == "round")
-        precondition(last.spans.last?.tone == .comment)
-        let rows = GitChanges.diffRows(root, file: entry)
-        precondition(rows[1].left?.spans.isEmpty == true)
-        precondition(rows.count == 4 && rows[1].left?.text == "old" && rows[1].right?.text == "new")
-        precondition(rows[2].left == nil && rows[3].right?.number == 3 && rows[3].left?.number == 2)
-        let ignored = root.appendingPathComponent("cache.tmp")
-        try Data("*.tmp\n".utf8).write(to: root.appendingPathComponent(".gitignore"))
-        try Data("total\n".utf8).write(to: ignored)
-        let unusual = [":cache.tmp", "sub/file\tname.tmp", "line\nbreak.tmp"]
-        precondition(GitChanges.ignored(root, paths: unusual + ["visible.swift"]) == Set(unusual))
-        let chain = root.appendingPathComponent("src/features/auth", isDirectory: true)
-        try FileManager.default.createDirectory(at: chain, withIntermediateDirectories: true)
-        let browser = BrowserTree(root: root, expanded: [], hidden: false)
-        precondition(browser.children[root]?.first { $0.url.lastPathComponent == "cache.tmp" }?.ignored == true)
-        precondition(browser.children[root]?.contains { $0.compactName == "src/features/auth" } == true, String(describing: browser.children[root]))
-        let hits = ProjectMatch.search("TOTAL", root: root, includeHidden: false, task: BlockOperation())
-        precondition(hits.count == 1 && hits.first?.file == python && hits.first?.line == 10)
-        let edits = DiffRow.changes("old(a, keep, 1)", "new(a, keep, 2)")
-        precondition(edits.new.map { ("new(a, keep, 2)" as NSString).substring(with: $0) } == ["new", "2"])
-        for (file, sample) in [("View.swift", "let price = 42"), ("ui.tsx", "const App = () => <p/>"),
-                               ("data.json", "{\"value\": 5}"), ("build.yml", "name: Test"),
-                               ("query.sql", "SELECT * FROM users"), ("Dockerfile", "FROM scratch")] {
-            let syntax = CodeSyntax.spans(sample, file: root.appendingPathComponent(file))
-            precondition(!syntax.isEmpty && syntax.allSatisfy { NSMaxRange($0.range) <= sample.utf16.count }, file)
-        }
-        let src = "func total() {\n    print(\"}\")\n}\n"
-        let swift = root.appendingPathComponent("test.swift")
-        let index = SourceIndex(src, spans: CodeSyntax.spans(src, file: swift), language: "swift")
-        precondition(index.pairs[13] == src.utf16.count - 2 && index.headings[15] == "func total")
-        print("Grammars, scope, bracket pairs, word diffs, Git exclusions and compact paths verified")
-        try FileManager.default.removeItem(at: folder)
-        let deleted = BrowserTree(root: root, expanded: [folder], hidden: false)
-        precondition(deleted.children[root]?.first { $0.url.lastPathComponent == "Sub folder" }?.change.removed == 2)
-        let refreshed = BrowserTree(root: root, expanded: [folder], hidden: false, previous: tree,
-                                    update: .events([BrowserTree.physicalPath(folder)]))
-        precondition(refreshed.children == deleted.children)
-        let removed = deleted.children[folder]!.first { $0.deleted && $0.url == file }!
-        precondition(SourceContent(entry: removed, repository: root).string == "old\nkeep\n")
-        print("Git folder counts, staged and working changes, deleted paths and diff alignment verified")
-    }
-
     private func checkConnections(_ view: Console) {
-        let hosts = ConnectionDirectory(config: "Host work-alias\n HostName 192.0.2.1\nHost * !ignored -oBad\nHost dev\n").hosts
-        precondition(hosts.count == 2 && hosts.contains { $0.name == "work-alias" && $0.address == "192.0.2.1" })
-        precondition(!ConnectionDirectory.valid("example;id") && !ConnectionDirectory.valid("-V"))
-        let directory = ConnectionDirectory(config: "Host dev1 dev2 dev3 dev4 dev5 dev6")
-        let page = directory.available(excluding: ["dev1"], showAll: false)
-        precondition(page.total == 5 && page.visible.map(\.name) == ["dev2", "dev3", "dev4"])
-        let all = directory.available(excluding: ["dev1"], showAll: true)
-        precondition(all.visible.count == 5 && all.visible.allSatisfy { $0.name != "dev1" })
-        precondition(directory.available(excluding: ["dev1", "dev2", "dev3"], showAll: false).total == 3)
-        let csv = ",bytes_in,bytes_out,rtt_avg,\nssh.123,16,8,,\ntcp4 127.0.0.1:48<->127.0.0.1:22,16,8,1.00 ms,"
-        let reading = NetworkReading.parse(csv, allowed: [123])[123]!
-        precondition(reading.address == "127.0.0.1" && reading.rtt == 1)
-        precondition(NetworkReading.parse(csv, allowed: [900]).isEmpty)
-        let gpu = RemoteMeters("welcome\nPH_METERS 42 68 94 12\n")
-        precondition(gpu?.cpu == 42 && gpu?.ram == 68 && gpu?.gpu == 94)
-        let server = RemoteMeters("PH_METERS 8 34 - 38")
-        precondition(server?.gpu == nil && server?.disk == 38)
-        precondition(RemoteMeters("PH_METERS 101 - - -") == nil)
         let width = view.shellFrame.width
+        let height = view.shellFrame.height
         view.toggleConnections()
         view.layoutSubtreeIfNeeded()
         precondition(view.shellFrame.width < width && view.snapshot().connections == true)
+        let panel = view.connections!
+        let meters = panel.subviews.compactMap { $0 as? LocalMeters }.first!
+        let scroll = panel.subviews.compactMap { $0 as? NSScrollView }.first!
+        precondition(meters.frame.maxY == panel.bounds.maxY && scroll.frame.maxY < meters.frame.minY)
         view.toggleBrowser()
         view.layoutSubtreeIfNeeded()
-        precondition(view.browser!.frame.maxX < view.shellFrame.minX && view.shellFrame.maxX < view.connections!.frame.minX)
+        precondition(view.shellFrame.height == height && view.bounds.height - height <= 60)
+        precondition(
+            view.browser!.frame.maxX < view.shellFrame.minX && view.shellFrame.maxX < view.connections!.frame.minX)
         view.toggleBrowser()
         view.toggleConnections()
         view.layoutSubtreeIfNeeded()
@@ -162,7 +59,7 @@ import SwiftTerm
         if ProcessInfo.processInfo.environment["PHOSHOR_TEST_KEYCHAIN"] == "1" {
             try! checkSaturnKeychain()
         }
-        try! checkGitBrowser()
+        try! checkCore()
         checkConnections(view)
         var meter = MeterLevel()
         meter.sample(0.8, at: 0, motion: true)
@@ -172,13 +69,6 @@ import SwiftTerm
         precondition(!meter.animating(at: 3) && meter.peakLevel(at: 3) == 0.3)
         meter.sample(0.9, at: 4, motion: false)
         precondition(meter.level(at: 4) == 0.9 && !meter.animating(at: 4))
-        let status = GitStatus("feature/search:origin:ahead 2, behind 1")
-        precondition(status?.sync == "origin  ↑2  ↓1" && status?.branch == "feature/search")
-        precondition(GitStatus("main:team:")?.sync == "team  synced")
-        precondition(GitStatus("main::")?.sync == "local only")
-        precondition(GitStatus("main:origin:gone")?.sync == "upstream missing")
-        precondition(GitStatus("@abc1234::detached")?.sync == "detached HEAD")
-        precondition(GitStatus("") == nil)
         let term = view.shell.terminal
         precondition(view.window?.firstResponder === term)
         precondition(term.font.familyName == "JetBrains Mono")
@@ -197,7 +87,12 @@ import SwiftTerm
         )
         waitFor("LUMEN-42")
         RunLoop.current.run(until: Date().addingTimeInterval(1.2))
-        for reading in [view.stats.cpu, view.stats.ram, view.stats.diskFree] {
+        var sample: SystemStats?
+        SystemStats.request { sample = $0 }
+        let limit = Date().addingTimeInterval(3)
+        while sample == nil && Date() < limit { RunLoop.current.run(until: Date().addingTimeInterval(0.01)) }
+        guard let stats = sample else { fatalError("Timed out waiting for meters") }
+        for reading in [stats.cpu, stats.ram, stats.diskFree] {
             precondition(reading.map { (0...1).contains($0) } == true)
         }
         print("Live CPU, RAM and disk readings verified")
@@ -288,24 +183,97 @@ import SwiftTerm
         print("Command selection and Command-Delete verified")
         let menu = view.shell.assist
         func press(_ code: UInt16, _ chars: String) {
-            window.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
-                windowNumber: window.windowNumber, context: nil, characters: chars, charactersIgnoringModifiers: chars,
-                isARepeat: false, keyCode: code)!)
+            window.sendEvent(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                    windowNumber: window.windowNumber, context: nil, characters: chars,
+                    charactersIgnoringModifiers: chars,
+                    isARepeat: false, keyCode: code)!)
         }
+        func checkPanel(_ panel: DockPanel) {
+            view.layoutSubtreeIfNeeded()
+            let host: NSView = view.previewView ?? view.shell
+            let area = view.convert(host.bounds, from: host)
+            let rect = view.convert(panel.bounds, from: panel)
+            precondition(!panel.isHidden && area.contains(rect))
+            precondition(
+                abs(rect.midX - area.midX) <= 0.5 && abs(rect.maxY - area.maxY + FooterGrid.bottomInset) <= 0.5)
+            precondition(abs(rect.width - DockStyle.panelWidth(area.width)) <= 0.5)
+        }
+        let findItem = NSMenuItem()
+        findItem.tag = Int(NSFindPanelAction.showFindPanel.rawValue)
+        view.projects()
+        checkPanel(view.picker!)
+        view.find(findItem)
+        settle(0.15)
+        precondition(view.picker == nil)
+        checkPanel(term.searchBar!)
+        precondition(
+            TestEnvironment.find.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines) == "EDIT-23")
+        view.commands()
+        precondition(term.searchBar!.isHidden)
+        let actions = view.picker!
+        checkPanel(actions)
+        let fieldFrame = actions.field.frame
+        let slots = actions.list.subviews.map(\.frame)
+        press(125, "\u{f701}")
+        precondition(actions.count.stringValue.hasPrefix("2 / "))
+        for _ in 0..<9 { press(125, "\u{f701}") }
+        checkPanel(actions)
+        precondition(actions.list.selected == 10 && actions.list.first == 8)
+        precondition(actions.field.frame == fieldFrame && actions.list.subviews.map(\.frame) == slots)
+        for _ in 0..<11 { press(126, "\u{f700}") }
+        precondition(actions.list.selected == actions.list.items.count - 1)
+        press(125, "\u{f701}")
+        precondition(actions.list.first == 0 && actions.list.selected == 0)
+        press(53, "\u{1b}")
+        precondition(view.picker == nil && window.firstResponder === term)
+        print("Project, action and find panels share placement and restore focus")
+        term.send(txt: "\u{c}ls")
+        settle(0.65)
+        precondition(menu.choices.prefix(4).map(\.title) == ["ls", "ls -la", "ls -lh", "ls -lt"])
+        func checkDock() {
+            view.layoutSubtreeIfNeeded()
+            let pane = view.shell
+            precondition(!menu.isHidden && pane.bounds.contains(menu.frame))
+            precondition(abs(menu.frame.midX - pane.bounds.midX) <= 0.5)
+            let rows = MainActor.assumeIsolated { term.promptRowsFrame()! }
+            precondition(!menu.frame.intersects(pane.convert(rows, from: term)))
+        }
+        checkDock()
+        precondition(
+            menu.frame.minY == FooterGrid.bottomInset
+                && menu.frame.height == 2 * (FooterGrid.lastCenter + FooterGrid.pitch))
+        view.toggleConnections()
+        checkDock()
+        view.toggleBrowser()
+        checkDock()
+        view.toggleConnections()
+        checkDock()
+        view.toggleBrowser()
+        checkDock()
+        for _ in 0..<3 { press(125, "\u{f701}") }
+        precondition(menu.selected == 3)
+        press(48, "\t")
+        waitFor("ls -lt")
+        term.send(txt: "\u{15} repeat 100 print row; echo END-$((6*9))\r")
+        waitFor("END-54")
         term.send(txt: "git di")
         settle(0.65)
-        precondition(!menu.isHidden && menu.choices.first?.word == "diff")
+        checkDock()
+        precondition(menu.frame.minY > FooterGrid.bottomInset, "Menu \(menu.frame) should clear the bottom prompt")
+        precondition(!menu.isHidden && menu.choices.first?.title == "diff")
         press(125, "\u{f701}")
         precondition(menu.selected == 1)
         press(126, "\u{f700}")
         press(48, "\t")
         settle(0.55)
-        precondition(menu.choices.contains { $0.word == "--staged" })
+        precondition(menu.choices.contains { $0.title == "--staged" })
         press(53, "\u{1b}")
         precondition(menu.isHidden)
         term.send(txt: "\u{15}git diff --st")
         settle(0.55)
-        precondition(menu.choices.map(\.word) == ["--staged", "--stat"])
+        precondition(menu.choices.map(\.title) == ["--staged", "--stat"])
         term.send(txt: "\u{15}sleep 1\r")
         settle()
         precondition(!view.shell.atPrompt && menu.isHidden)
@@ -325,6 +293,21 @@ import SwiftTerm
         }
         let dots = sessionIndicators()
         precondition(dots.count == 2 && dots[1].bounds.width == 19)
+        let firstTextY = view.shellFrame.minY + 4
+        func checkGap() {
+            let indicators = sessionIndicators()
+            precondition(indicators.count == 2)
+            for dot in indicators {
+                let y = view.convertFromLayer(dot.position).y
+                precondition(abs(y - (firstTextY - y)) < 0.5)
+            }
+        }
+        checkGap()
+        view.usesSystemTitlebar = true
+        checkGap()
+        view.usesSystemTitlebar = false
+        checkGap()
+        print("Session indicators centered at \(firstTextY / 2) pt in both titlebar modes")
         let motion = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         precondition((dots[0].animation(forKey: "pulse") != nil) == motion)
         view.select(0)
@@ -341,6 +324,10 @@ import SwiftTerm
         view.split(item)
         settle()
         precondition(view.sessions.count == 4 && view.shell !== side)
+        view.renameTab()
+        checkPanel(view.picker!)
+        press(53, "\u{1b}")
+        precondition(window.firstResponder === view.shell.terminal)
         let layout = try! JSONEncoder().encode(view.tab.root.paneLayout)
         let restored = try! JSONDecoder().decode(PaneLayout.self, from: layout).build(in: view)
         precondition(restored.panes.count == 3)
@@ -371,11 +358,13 @@ import SwiftTerm
         settle()
         let list =
             view.browser!.subviews.compactMap { $0 as? NSScrollView }.first!.documentView as! NSOutlineView
-        precondition(view.browser!.subviews.compactMap { $0 as? NSButton }.count == 1)
-        func expectRows(_ count: Int) {
+        precondition(!view.browser!.subviews.contains { $0 is NSButton })
+        let fileFrame = list.enclosingScrollView!.frame
+        precondition(fileFrame.minY == 0 && fileFrame.height == view.browser!.bounds.height)
+        func expectRows(_ count: Int, line: UInt = #line) {
             let deadline = Date().addingTimeInterval(3)
             while list.numberOfRows != count && Date() < deadline { settle(0.05) }
-            precondition(list.numberOfRows == count)
+            precondition(list.numberOfRows == count, "Expected \(count) rows, got \(list.numberOfRows)", line: line)
         }
         expectRows(1)
         let child = folder.appendingPathComponent("nested.txt")
@@ -388,6 +377,25 @@ import SwiftTerm
         expectRows(1)
         list.expandItem(node)
         precondition(list.numberOfRows == 2)
+        list.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+        let originalBrowser = view.browser!
+        view.openTab(folder.path)
+        settle()
+        precondition(view.browser !== originalBrowser && originalBrowser.isHidden)
+        let added = folder.appendingPathComponent("background.txt")
+        try! Data().write(to: added)
+        settle()
+        view.select(0)
+        // No run-loop turn or filesystem round trip before the cached tree is usable.
+        precondition(view.browser === originalBrowser && window.firstResponder === term)
+        precondition(list.isItemExpanded(node) && list.selectedRow == 1 && list.numberOfRows == 2)
+        expectRows(3)
+        view.select(1)
+        view.closeTab()
+        precondition(view.browser === originalBrowser && list.numberOfRows == 3)
+        try! FileManager.default.removeItem(at: added)
+        expectRows(2)
+        print("Immediate tab restore, browser selection and background changes verified")
         try! FileManager.default.removeItem(at: child)
         expectRows(1)
         list.collapseItem(node)
@@ -395,7 +403,8 @@ import SwiftTerm
         try! Data("# %%\nx = 1\n".utf8).write(to: external)
         expectRows(2)
         list.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
-        let returnKey = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+        let returnKey = NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
             windowNumber: window.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r",
             isARepeat: false, keyCode: 36)!
         list.keyDown(with: returnKey)
@@ -414,21 +423,45 @@ import SwiftTerm
         precondition(view.previewView == nil && window.firstResponder === term)
         precondition(view.tab.root.alphaValue == 1)
         view.searchProject()
-        let panel = view.browser!.search!
-        let input = panel.subviews.compactMap { $0 as? NSTextField }.first { $0.isEditable }!
-        input.stringValue = "x = 1"
-        panel.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+        let panel = view.picker as! ProjectSearch
+        func query(_ value: String) {
+            panel.field.stringValue = value
+            panel.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+        }
+        query("x = 1")
+        let searchFrame = panel.frame
         settle(0.6)
+        precondition(panel.list.items.count == 1 && panel.frame == searchFrame)
+        query("missing result")
+        window.sendEvent(returnKey)
+        precondition(view.previewView == nil && panel.list.pending && panel.frame == searchFrame)
+        query("x = 1")
+        settle(0.6)
+        precondition(!panel.list.pending && panel.frame == searchFrame)
         window.sendEvent(returnKey)
         settle()
         let match = view.previewView as! SourceViewer
+        checkPanel(panel)
         precondition(match.text.selectedRange() == NSRange(location: 5, length: 5))
-        let escape = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
-            windowNumber: window.windowNumber, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
+        let escape = NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, characters: "\u{1b}",
+            charactersIgnoringModifiers: "\u{1b}",
             isARepeat: false, keyCode: 53)!
         window.sendEvent(escape)
         settle()
-        precondition(view.browser?.search == nil && list.selectedRow == 1 && view.previewView === match)
+        precondition(view.picker == nil && list.selectedRow == 1 && view.previewView === match)
+        view.find(findItem)
+        checkPanel(match.searchBar!)
+        let find = match.searchBar!
+        press(49, " ")
+        settle()
+        press(125, "\u{f701}")
+        precondition(find.count.stringValue == "2 / 3")
+        press(126, "\u{f700}")
+        precondition(find.count.stringValue == "1 / 3")
+        window.sendEvent(escape)
+        precondition(match.searchBar == nil && view.previewView === match)
         window.sendEvent(escape)
         precondition(view.previewView == nil && window.firstResponder === term)
         print("Project search, Return, selected match, Escape and file reveal verified")
@@ -496,6 +529,20 @@ import SwiftTerm
         view.toggleBrowser()
         let data = try! JSONEncoder().encode(view.snapshot())
         let saved = try! JSONDecoder().decode(Workspace.self, from: data)
+        let suite = "phoshor-recovery-test-" + UUID().uuidString
+        let store = UserDefaults(suiteName: suite)!
+        store.set(Data("damaged".utf8), forKey: "windows")
+        store.set(try! JSONEncoder().encode([saved]), forKey: "previousWindows")
+        precondition(Workspace.recover(from: store) == [saved])
+        store.removePersistentDomain(forName: suite)
+        let persistent = PaneLayout.persistent("/private/tmp", "my-work")
+        let restoredPane = persistent.build(in: view) as! Shell
+        precondition(restoredPane.reattachOnly && restoredPane.paneLayout == persistent)
+        precondition(!Shell.validSessionName("-invalid") && !Shell.validSessionName("abc\n"))
+        delegate.willSleep(Notification(name: NSWorkspace.willSleepNotification))
+        delegate.didWake(Notification(name: NSWorkspace.didWakeNotification))
+        precondition(view.shell.running && view.snapshot() == saved)
+        print("Backup recovery, persistent layout and wake reconciliation verified")
         let other = delegate.create(state: saved)
         let copy = other.terminalConsole
         settle(0.9)
