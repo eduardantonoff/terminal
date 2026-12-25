@@ -82,7 +82,7 @@ final class ProjectSearch: Picker {
 
     override func dismiss(restore: Bool = true) {
         task?.cancel()
-        if let file = console?.previewView?.file { console?.browser?.revealFile(file) }
+        if let file = console?.filePreview?.file { console?.browser?.revealFile(file) }
         super.dismiss(restore: restore)
     }
 }

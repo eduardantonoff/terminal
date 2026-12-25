@@ -1,7 +1,7 @@
 # ZLE owns the buffer and all insertions. SwiftTerm receives only display rows
 # over a private OSC, never the command line or raw history.
-typeset -g _pa_token=$PHOSHOR_ASSIST
-unset PHOSHOR_ASSIST
+typeset -g _pa_token=$LUMEN_ASSIST
+unset LUMEN_ASSIST
 zmodload zsh/parameter
 zmodload zsh/zselect || return
 zmodload zsh/datetime || return

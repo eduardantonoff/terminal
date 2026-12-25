@@ -1,0 +1,11 @@
+{
+  "keyword": "#ff7e72",
+  "function": "#ffd16b",
+  "string": "#82dbc4",
+  "number": "#ff9d56",
+  "type": "#ffbf9f",
+  "decorator": "#ffa18e",
+  "operator": "#e4ac83",
+  "comment": "#a99993",
+  "plain": "#eadfdb"
+}

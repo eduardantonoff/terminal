@@ -31,12 +31,12 @@ func command(
     item.keyEquivalentModifierMask = flags
     item.tag = tag
 }
-let appMenu = submenu("phoshor")
+let appMenu = submenu("lumen")
 command(appMenu, "Settings…", ",", #selector(Console.settings))
 appMenu.addItem(.separator())
-appMenu.addItem(withTitle: "Hide phoshor", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+appMenu.addItem(withTitle: "Hide lumen", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
 appMenu.addItem(
-    withTitle: "Quit phoshor", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+    withTitle: "Quit lumen", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
 let session = submenu("Session")
 command(session, "Open Project…", "p", #selector(Console.projects))
 command(session, "Open Folder…", "o", #selector(Console.chooseFolder))
@@ -123,6 +123,9 @@ delegate.restore()
 if !testing { app.activate(ignoringOtherApps: true) }
 let timer = Timer(timeInterval: 1, repeats: true) { _ in
     delegate.consoles.forEach { $0.refresh() }
+    MainActor.assumeIsolated {
+        if !testing && FeishuInbox.shared.banners { FeishuInbox.shared.tick() }
+    }
     delegate.checkpoint()
 }
 timer.tolerance = 0.15

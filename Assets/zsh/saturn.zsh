@@ -31,9 +31,9 @@ function saturn {
 _saturn_request() {
     local question=$1
     if [[ -z ${OPENAI_API_KEY:-} ]]; then
-        local app=${_saturn_script:h:h:h}/MacOS/phoshor
+        local app=${_saturn_script:h:h:h}/MacOS/lumen
         if [[ ! -x $app ]]; then
-            print -u2 -r -- 'Saturn needs OPENAI_API_KEY or the installed phoshor app.'
+            print -u2 -r -- 'Saturn needs OPENAI_API_KEY or the installed lumen app.'
             return 1
         fi
         print -rn -- "$question" | "$app" --saturn

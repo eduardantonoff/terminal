@@ -1,22 +1,40 @@
 import AppKit
 import JavaScriptCore
 
-// Catppuccin Mocha on dark glass. The neutral text and diff backgrounds stay native to phoshor.
 enum CodeSyntax {
-    enum Tone: Int {
-        case keyword = 0xcba6f7, function = 0x89b4fa, string = 0xa6dba0, number = 0xfab387
-        case type = 0xf9e2af, decorator = 0xf5bde6, comment = 0x9498ad, op = 0x89dceb, plain = 0xdcdddf
+    enum Tone: String, CaseIterable {
+        case keyword, function, string, number, type, decorator, comment, plain
+        case op = "operator"
 
-        var color: NSColor {
-            NSColor(
-                srgbRed: CGFloat(rawValue >> 16) / 255, green: CGFloat((rawValue >> 8) & 255) / 255,
-                blue: CGFloat(rawValue & 255) / 255, alpha: 1)
-        }
+        // Saturn reads the same palette. Resolve the colors once for both native views.
+        private static let solar: [Tone: NSColor] = {
+            guard let url = Bundle.main.url(forResource: "solar", withExtension: "json"),
+                let data = try? Data(contentsOf: url),
+                let values = try? JSONDecoder().decode([String: String].self, from: data)
+            else { return [:] }
+            var colors = [Tone: NSColor]()
+            for tone in allCases {
+                guard let hex = values[tone.rawValue], hex.count == 7, hex.first == "#",
+                    let rgb = Int(hex.dropFirst(), radix: 16)
+                else { continue }
+                colors[tone] = NSColor(
+                    srgbRed: CGFloat(rgb >> 16) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
+                    blue: CGFloat(rgb & 255) / 255, alpha: 1)
+            }
+            return colors
+        }()
+
+        var color: NSColor { Self.solar[self] ?? inkColor }
     }
 
     struct Span {
         let range: NSRange
         let tone: Tone
+
+        func apply(to text: NSMutableAttributedString, keywordFont: NSFont) {
+            text.addAttribute(.foregroundColor, value: tone.color, range: range)
+            if tone == .keyword { text.addAttribute(.font, value: keywordFont, range: range) }
+        }
     }
 
     // Capture enclosing strings first. Interpolations restore normal expression coloring.
@@ -103,7 +121,7 @@ enum CodeSyntax {
         """.split(whereSeparator: { $0.isWhitespace }).map(String.init))
 
     // Keep the bundled grammar VM isolated from app objects and serialize its callers.
-    private static let queue = DispatchQueue(label: "phoshor.grammars")
+    private static let queue = DispatchQueue(label: "lumen.grammars")
     private static let context: JSContext? = {
         guard let url = Bundle.main.url(forResource: "grammars", withExtension: "js"),
             let script = try? String(contentsOf: url, encoding: .utf8), let vm = JSContext()

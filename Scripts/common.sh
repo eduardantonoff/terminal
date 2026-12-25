@@ -20,7 +20,7 @@ prepare_resources() {
     local resources=$1
     mkdir -p "$resources/zsh" "$resources/Fonts"
     cp Assets/*.ttf Assets/OFL.txt Assets/Lucide-LICENSE "$resources/Fonts/"
-    cp -R Assets/BrowserIcons Assets/Seti-LICENSE "$resources/"
+    cp -R Assets/BrowserIcons Assets/Seti-LICENSE Assets/solar.json "$resources/"
     cp Assets/zsh/{.zshenv,.zprofile,.zshrc,assist.zsh,commands.txt,zsh-autosuggestions.zsh,autosuggestions-LICENSE,saturn.zsh} \
        Assets/Saturn/saturn.py{,.lock} "$resources/zsh/"
     cp .build/SwiftTerm/LICENSE "$resources/SwiftTerm-LICENSE"

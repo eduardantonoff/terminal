@@ -1,9 +1,14 @@
 import AppKit
 import SwiftTerm
 
-class FilePreview: NSScrollView {
+@MainActor protocol WorkspacePreview: AnyObject {
+    var focusTarget: NSView { get }
+    func willClose()
+}
+
+class FilePreview: NSScrollView, WorkspacePreview {
     let file: URL
-    weak var coveredRoot: NSView?
+    func willClose() {}
     var focusTarget: NSView { self }
     override var acceptsFirstResponder: Bool { true }
 
@@ -11,9 +16,6 @@ class FilePreview: NSScrollView {
         self.file = file
         super.init(frame: frame)
         drawsBackground = false
-        hasVerticalScroller = true
-        scrollerStyle = .overlay
-        autohidesScrollers = true
     }
     required init?(coder: NSCoder) { fatalError() }
 }
@@ -30,12 +32,17 @@ extension Console {
                 frame: shellFrame, entry: entry, repository: repository,
                 position: previewPositions[entry.url], match: match)
         }
-        // Keep the live PTY laid out, but never show its text behind a document.
-        preview.coveredRoot = tab.root
+        presentPreview(preview)
+    }
+
+    func presentPreview(_ preview: NSView & WorkspacePreview, fade: Bool = true) {
+        // Keep the live PTY laid out under either kind of preview.
+        coveredRoot = tab.root
         tab.root.alphaValue = 0
+        preview.frame = shellFrame
         previewView = preview
         addSubview(preview)
-        preview.phosphorFade()
+        if fade { preview.phosphorFade() }
         window?.makeFirstResponder(preview.focusTarget)
     }
 
@@ -47,7 +54,9 @@ extension Console {
             }
             previewPositions[source.file] = source.contentView.bounds.origin
         }
-        previewView.coveredRoot?.alphaValue = 1
+        previewView.willClose()
+        coveredRoot?.alphaValue = 1
+        coveredRoot = nil
         previewView.removeFromSuperview()
         self.previewView = nil
         if focus && !tabs.isEmpty { shell.focus() }

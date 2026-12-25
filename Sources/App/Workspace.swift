@@ -100,7 +100,7 @@ extension Console {
     @objc func newTab() {
         shell.updateDirectory()
         let persistent = !testing && UserDefaults.standard.bool(forKey: "persistentTabs")
-        openTab(shell.directory, persistent: persistent ? "phoshor-" + UUID().uuidString : nil)
+        openTab(shell.directory, persistent: persistent ? "lumen-" + UUID().uuidString : nil)
     }
 
     @objc func togglePersistentTabs(_ sender: NSMenuItem) {

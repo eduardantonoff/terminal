@@ -15,7 +15,7 @@ enum ShellEnvironment {
         ] {
             if let value = inherited[key] { values.append(key + "=" + value) }
         }
-        values.append("TERM_PROGRAM=phoshor")
+        values.append("TERM_PROGRAM=lumen")
         if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
             values.append("TERM_PROGRAM_VERSION=" + version)
         }

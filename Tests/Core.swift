@@ -1,6 +1,7 @@
 import Foundation
 
 func checkCore() throws {
+    precondition(CodeSyntax.Tone.allCases.allSatisfy { $0.color != inkColor }, "Incomplete Solar palette")
     var layout = Workspace(layouts: [.pair(true, 0.5, .leaf("/"), .leaf("/"))], focus: [1], selected: 0)
     precondition(layout.isRestorable)
     layout.focus = [2]
@@ -9,6 +10,7 @@ func checkCore() throws {
     try checkSearchFiles()
     try checkGitBrowser()
     checkConnectionData()
+    try checkFeishu()
 }
 
 private func checkGitBrowser() throws {
@@ -113,9 +115,9 @@ private func checkGitBrowser() throws {
     }
     let src = "func total() {\n    print(\"}\")\n}\n"
     let swift = root.appendingPathComponent("test.swift")
-    let index = SourceIndex(src, spans: CodeSyntax.spans(src, file: swift), language: "swift")
-    precondition(index.pairs[13] == src.utf16.count - 2 && index.headings[15] == "func total")
-    print("Grammars, scope, bracket pairs, word diffs, Git exclusions and compact paths verified")
+    let index = SourceIndex(src, spans: CodeSyntax.spans(src, file: swift))
+    precondition(index.pairs[13] == src.utf16.count - 2 && index.indents[15] == 4)
+    print("Grammars, indentation, bracket pairs, word diffs, Git exclusions and compact paths verified")
     try FileManager.default.removeItem(at: folder)
     let deleted = BrowserTree(root: root, expanded: [folder], hidden: false)
     precondition(deleted.children[root]?.first { $0.url.lastPathComponent == "Sub folder" }?.change.removed == 2)

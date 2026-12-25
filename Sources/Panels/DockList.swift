@@ -107,7 +107,6 @@ final class DockList: NSView {
         } else {
             setAccessibilityValue(nil)
         }
-        needsDisplay = true
     }
 
     @objc private func click(_ slot: DockRow) {
@@ -126,15 +125,6 @@ final class DockList: NSView {
         let step = Int(wheelRemainder)
         wheelRemainder -= CGFloat(step)
         if step != 0 { move(step, wrap: false) }
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        guard items.count > capacity, capacity > 0 else { return }
-        let span = columns.rowHeight(at: bounds.width) * CGFloat(capacity)
-        let thumb = min(span, max(4, span * CGFloat(capacity) / CGFloat(items.count)))
-        let offset = (span - thumb) * CGFloat(first) / CGFloat(items.count - capacity)
-        inkColor.withAlphaComponent(0.4).setFill()
-        R(x: bounds.maxX - 3, y: floor(DockStyle.padding + offset), width: 2, height: thumb).fill()
     }
 }
 

@@ -12,7 +12,7 @@ from openai import AsyncOpenAI
 from rich.console import Console
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Assets" / "Saturn"))
-from saturn import answer, main, render
+from saturn import SOLAR, answer, main, render
 
 
 async def check():
@@ -69,6 +69,9 @@ example output
         assert "│ git diff --staged" in plain and "│ example output" in plain
         assert "├─" in plain and "┬" not in plain and "┼" not in plain
         assert "38;2;178;222;187" in ansi and "38;2;237;170;169" in ansi
+        for role in ("function", "string"):
+            rgb = bytes.fromhex(SOLAR[role][1:])
+            assert "38;2;" + ";".join(map(str, rgb)) in ansi
         assert all(len(line) <= width for line in plain.splitlines())
         assert "hello" in plain and "1" in plain and "2" in plain
     narrow = StringIO()

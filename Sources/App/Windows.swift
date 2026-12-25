@@ -80,7 +80,7 @@ final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUserN
         window.delegate = self
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
-        window.title = "phoshor"
+        window.title = "lumen"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.appearance = displayAppearance
@@ -191,7 +191,7 @@ final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUserN
             }
         }
     }
-    @objc func openInPrompt(
+    @objc func openInLumen(
         _ board: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>
     ) {
         let urls =

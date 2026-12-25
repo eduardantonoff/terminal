@@ -32,7 +32,7 @@ with tempfile.TemporaryDirectory(dir="/tmp") as home:
     socket = str(Path(home, "test.sock"))
     server = [tmux, "-S", socket, "-f", "/dev/null"]
     env = dict(HOME=home, TERM="xterm-256color", SHELL="/bin/sh", HISTFILE="/dev/null",
-               PATH=f"{home}:/usr/bin:/bin", PHOSHOR_ASSIST="fixture")
+               PATH=f"{home}:/usr/bin:/bin", LUMEN_ASSIST="fixture")
     wrapper = Path(home, "tmux")
     wrapper.write_text(f'#!/bin/sh\nexec "{tmux}" -S "{socket}" -f /dev/null "$@"\n')
     wrapper.chmod(0o700)
@@ -44,7 +44,7 @@ with tempfile.TemporaryDirectory(dir="/tmp") as home:
             os.chdir(home)
             os.execve("/bin/zsh", ["zsh", "-i"], dict(
                 env, ZDOTDIR=str(startup), PROMPT_TMUX_SESSION=name,
-                PHOSHOR_REATTACH="1" if restore else ""))
+                LUMEN_REATTACH="1" if restore else ""))
         try:
             if not restore:
                 read_until(fd, b"work-long")

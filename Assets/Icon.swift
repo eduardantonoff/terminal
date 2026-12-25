@@ -1,8 +1,8 @@
 import AppKit
 
-let folder = URL(fileURLWithPath: ".build/Prompt.iconset")
+let folder = URL(fileURLWithPath: ".build/lumen.iconset")
 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-let source = NSImage(contentsOfFile: "Assets/Phosphor.png")!
+let source = NSImage(contentsOfFile: "Assets/lumen.png")!
 for size in [16, 32, 128, 256, 512] {
     for scale in [1, 2] {
         let px = size * scale

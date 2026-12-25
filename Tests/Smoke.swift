@@ -3,7 +3,8 @@ import SwiftTerm
 
 #if SHELL_CHECK
     private func checkSaturnKeychain() throws {
-        let store = SaturnKeychain(service: "local.lumen.console.saturn.test." + UUID().uuidString)
+        let store = CredentialStore(
+            service: "local.lumen.console.saturn.test." + UUID().uuidString, account: "test", label: "test")
         defer { try? store.remove() }
         for _ in 0..<2 {
             let sample = Data(UUID().uuidString.utf8)
@@ -40,8 +41,10 @@ import SwiftTerm
         view.layoutSubtreeIfNeeded()
         precondition(view.shellFrame.width < width && view.snapshot().connections == true)
         let panel = view.connections!
+        MainActor.assumeIsolated { checkFeishuSidebar(panel, window: view.window!) }
         let meters = panel.subviews.compactMap { $0 as? LocalMeters }.first!
         let scroll = panel.subviews.compactMap { $0 as? NSScrollView }.first!
+        precondition(!scroll.hasVerticalScroller && !scroll.hasHorizontalScroller)
         precondition(meters.frame.maxY == panel.bounds.maxY && scroll.frame.maxY < meters.frame.minY)
         view.toggleBrowser()
         view.layoutSubtreeIfNeeded()
@@ -56,7 +59,7 @@ import SwiftTerm
     }
 
     func checkShell(_ view: Console) {
-        if ProcessInfo.processInfo.environment["PHOSHOR_TEST_KEYCHAIN"] == "1" {
+        if ProcessInfo.processInfo.environment["LUMEN_TEST_KEYCHAIN"] == "1" {
             try! checkSaturnKeychain()
         }
         try! checkCore()
@@ -81,6 +84,26 @@ import SwiftTerm
             }
             fatalError("Shell did not return expected marker")
         }
+        let indicator = term.subviews.first { $0.identifier?.rawValue == "SwiftTermOverlayScrollerIndicator" }!
+        let scroller = term.subviews.compactMap { $0 as? NSScroller }.first!
+        // The test window runs behind other apps. SwiftTerm applies knob state on a render tick.
+        term.suspendsRenderingWhenNotVisible = false
+        term.send(txt: " repeat 160 print scrollback; echo SCROLLED-$((3*4))\r")
+        waitFor("SCROLLED-12")
+        term.scrollUp(lines: 1)
+        let ready = Date().addingTimeInterval(3)
+        while !scroller.isEnabled && Date() < ready { settle(0.05) }
+        precondition(term.canScroll, "Expected terminal scrollback")
+        precondition(scroller.isEnabled, "Expected a rendered scrollable frame")
+        let width = term.bounds.width
+        term.pageUp()
+        precondition(term.scrollPosition < 1, "Page Up did not scroll")
+        precondition(indicator.isHidden && scroller.isHidden, "Terminal scrollbar appeared during Page Up")
+        precondition(term.bounds.width == width)
+        term.scroll(toPosition: 1)
+        precondition(indicator.isHidden && scroller.isHidden && term.scrollPosition == 1)
+        term.suspendsRenderingWhenNotVisible = true
+        print("Terminal scrollback without visible scrollbars verified")
         term.send(
             txt:
                 " test -t 0 && test -n \"$PROMPT\" && test -z \"$RPROMPT$ZDOTDIR\" && cd /private/tmp && echo LUMEN-$((6*7))\r"
@@ -99,7 +122,6 @@ import SwiftTerm
         precondition(view.window?.firstResponder === term)
         // Exercise the real ZLE command and waiting overlay without an API request.
         term.send(txt: " _saturn_request() { sleep 8; }\r")
-        RunLoop.current.run(until: Date().addingTimeInterval(0.2))
         term.send(txt: "saturn How do I check staged changes?\r")
         RunLoop.current.run(until: Date().addingTimeInterval(0.5))
         MainActor.assumeIsolated { precondition(term.waitingCommand("saturn") != nil) }
@@ -113,7 +135,7 @@ import SwiftTerm
         if MainActor.assumeIsolated({ term.glyphDecay != nil }) {
             let old = CGRect(x: 10, y: 10, width: 10, height: 22)
             term.cursorMoved(from: old, to: old.offsetBy(dx: 10, dy: 0))
-            let trace = term.layer?.sublayers?.last { $0.name == "phoshor.cursorTrace" }
+            let trace = term.layer?.sublayers?.last { $0.name == "lumen.cursorTrace" }
             precondition(trace?.animation(forKey: "decay") != nil)
             RunLoop.current.run(until: Date().addingTimeInterval(0.25))
             precondition(trace?.superlayer == nil)
@@ -360,6 +382,8 @@ import SwiftTerm
             view.browser!.subviews.compactMap { $0 as? NSScrollView }.first!.documentView as! NSOutlineView
         precondition(!view.browser!.subviews.contains { $0 is NSButton })
         let fileFrame = list.enclosingScrollView!.frame
+        precondition(list.enclosingScrollView?.hasVerticalScroller == false)
+        precondition(list.enclosingScrollView?.hasHorizontalScroller == false)
         precondition(fileFrame.minY == 0 && fileFrame.height == view.browser!.bounds.height)
         func expectRows(_ count: Int, line: UInt = #line) {
             let deadline = Date().addingTimeInterval(3)
@@ -413,6 +437,11 @@ import SwiftTerm
         precondition(view.tab.root.alphaValue == 0 && !viewer.drawsBackground)
         precondition(viewer.loaded && !viewer.text.isEditable && viewer.text.isSelectable)
         precondition(viewer.text.string == "# %%\nx = 1\n")
+        let ruler = viewer.verticalRulerView!
+        precondition(viewer.contentView.frame.minX >= ruler.frame.maxX)
+        let gutter = ruler.bitmapImageRepForCachingDisplay(in: ruler.bounds)!
+        ruler.cacheDisplay(in: ruler.bounds, to: gutter)
+        precondition(!ruler.isOpaque && gutter.colorAt(x: 1, y: 1)?.alphaComponent == 0)
         list.deselectAll(nil)
         view.toggleHidden()
         expectRows(3)
@@ -471,8 +500,17 @@ import SwiftTerm
         view.showFile(BrowserEntry(url: external, folder: false, change: Change()), repository: nil)
         settle(0.7)
         let large = view.previewView as! SourceViewer
+        precondition(!large.hasVerticalScroller && !large.hasHorizontalScroller)
+        // Only the line-number ruler at the left should take space.
+        precondition(large.contentView.frame.maxX == large.bounds.maxX, "\(large.contentView.frame) \(large.bounds)")
         precondition(large.text.string == longText)
         precondition(large.text.frame.height > 75000)
+        let wheel = CGEvent(
+            scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -80, wheel2: 0, wheel3: 0)!
+        let beforeScroll = large.contentView.bounds.minY
+        large.scrollWheel(with: NSEvent(cgEvent: wheel)!)
+        settle(0.1)
+        precondition(large.contentView.bounds.minY > beforeScroll, "Scroll wheel did not move the file")
         large.text.scrollRangeToVisible(NSRange(location: longText.utf16.count - 3, length: 3))
         settle(0.2)
         precondition(large.contentView.bounds.minY > 70000, "\(large.contentView.bounds) \(large.text.frame)")
@@ -529,7 +567,7 @@ import SwiftTerm
         view.toggleBrowser()
         let data = try! JSONEncoder().encode(view.snapshot())
         let saved = try! JSONDecoder().decode(Workspace.self, from: data)
-        let suite = "phoshor-recovery-test-" + UUID().uuidString
+        let suite = "lumen-recovery-test-" + UUID().uuidString
         let store = UserDefaults(suiteName: suite)!
         store.set(Data("damaged".utf8), forKey: "windows")
         store.set(try! JSONEncoder().encode([saved]), forKey: "previousWindows")

@@ -1,15 +1,20 @@
 import Foundation
 import Security
 
-struct SaturnKeychain {
+struct CredentialStore {
     let service: String
-    static let shared = SaturnKeychain(service: "local.lumen.console.saturn")
+    let account: String
+    let label: String
+    static let saturn = CredentialStore(
+        service: "local.lumen.console.saturn", account: "OPENAI_API_KEY", label: "lumen · Saturn API key")
+    static let feishu = CredentialStore(
+        service: "local.lumen.console.feishu", account: "refresh_token", label: "lumen · Feishu sign-in")
 
     private var query: [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: "OPENAI_API_KEY",
+            kSecAttrAccount as String: account,
         ]
     }
 
@@ -36,10 +41,11 @@ struct SaturnKeychain {
     }
 
     func save(_ key: Data) throws {
-        let attributes = [kSecValueData as String: key]
-        var item = query
-        item[kSecAttrLabel as String] = "phoshor · Saturn API key"
-        item[kSecValueData as String] = key
+        let attributes: [String: Any] = [
+            kSecAttrLabel as String: label,
+            kSecValueData as String: key,
+        ]
+        let item = query.merging(attributes) { _, value in value }
         let status = SecItemAdd(item as CFDictionary, nil)
         if status == errSecDuplicateItem {
             try check(SecItemUpdate(query as CFDictionary, attributes as CFDictionary))

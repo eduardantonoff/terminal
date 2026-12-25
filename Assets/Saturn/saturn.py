@@ -5,8 +5,10 @@
 """One explicit question in, one terminal-formatted answer out."""
 
 import asyncio
+import json
 import logging
 import os
+from pathlib import Path
 import re
 import sys
 
@@ -60,13 +62,16 @@ REPLY_THEME = Theme({
     **{f"markdown.h{i}": "bold #f0f4f5" for i in range(1, 7)},
 })
 
-# Keep the terminal glass visible beneath every syntax token.
+# The viewer and Saturn share Solar. Leave backgrounds to the terminal.
+SOLAR = json.loads((Path(__file__).resolve().parent.parent / "solar.json").read_text(encoding="utf-8"))
 SYNTAX = ANSISyntaxTheme({
-    token: Style(color=color) for token, color in {
-        Token.Keyword: "#cba6f7", Token.Name.Function: "#89b4fa",
-        Token.Name.Builtin: "#94b7ee", Token.Name.Class: "#f9e2af",
-        Token.Name.Decorator: "#f5c2e7", Token.String: "#a6e3a1",
-        Token.Number: "#fab387", Token.Comment: MUTED, Token.Operator: "#89dceb",
+    token: Style(color=color, bold=token == Token.Keyword) for token, color in {
+        Token.Text: SOLAR["plain"], Token.Name: SOLAR["plain"], Token.Punctuation: SOLAR["plain"],
+        Token.Keyword: SOLAR["keyword"], Token.Keyword.Type: SOLAR["type"],
+        Token.Name.Function: SOLAR["function"], Token.Name.Builtin: SOLAR["function"],
+        Token.Name.Class: SOLAR["type"], Token.Name.Decorator: SOLAR["decorator"],
+        Token.String: SOLAR["string"], Token.Number: SOLAR["number"],
+        Token.Comment: SOLAR["comment"], Token.Operator: SOLAR["operator"],
         Token.Generic.Inserted: "#b2debb", Token.Generic.Deleted: "#edaaa9",
         Token.Generic.Heading: "#a4c8f1", Token.Generic.Subheading: MUTED,
     }.items()
@@ -94,8 +99,8 @@ class ReplyCode(CodeBlock):
         content.remove_suffix("\n")
         single_command = language in SHELLS and "\n" not in code
         if single_command:
-            content.highlight_regex(r"^[\w./-]+", ACCENT)
-            content.highlight_regex(r"\b\d+\b", "#ebc498")
+            content.highlight_regex(r"^[\w./-]+", SOLAR["function"])
+            content.highlight_regex(r"\b\d+\b", SOLAR["number"])
         title = None if single_command or language == "text" else Text(language, style=MUTED)
         yield Panel(content, box=box.ROUNDED, border_style=BORDER,
                     title=title, title_align="left", padding=(0, 1))
@@ -158,7 +163,7 @@ async def main():
         print("Usage: saturn How do I list listening ports?")
         return 0
     if not key:
-        print("Add a key in phoshor → Settings → Saturn or export OPENAI_API_KEY.", file=sys.stderr)
+        print("Add a key in lumen → Settings → Saturn or export OPENAI_API_KEY.", file=sys.stderr)
         return 1
 
     # Keep SDK diagnostics, including API error bodies, out of terminal scrollback.

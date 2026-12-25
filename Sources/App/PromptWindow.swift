@@ -29,6 +29,10 @@ final class PromptWindow: NSWindow {
             }
         }
         if event.type == .keyDown, let preview = terminalConsole.previewView {
+            if preview is FeishuPane, (firstResponder as? NSTextView)?.hasMarkedText() == true {
+                super.sendEvent(event)
+                return
+            }
             if event.keyCode == 53 {
                 if let source = preview as? SourceViewer, let bar = source.searchBar {
                     source.findBarClose(bar)
@@ -37,7 +41,7 @@ final class PromptWindow: NSWindow {
                 }
                 return
             }
-            if event.keyCode == 49, firstResponder === preview.focusTarget,
+            if preview is FilePreview, event.keyCode == 49, firstResponder === preview.focusTarget,
                 event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty
             {
                 terminalConsole.browser?.preview()

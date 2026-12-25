@@ -163,7 +163,7 @@ extension Console {
 
     @objc func settings() {
         let panel = NSAlert()
-        panel.messageText = "phoshor Settings · " + crtProfile.rawValue.capitalized
+        panel.messageText = "lumen Settings · " + crtProfile.rawValue.capitalized
         panel.window.appearance = displayAppearance
         panel.window.backgroundColor = screenColor
         let box = NSView(frame: R(x: 0, y: 0, width: 454, height: 338))
@@ -260,7 +260,7 @@ extension Console {
                             let alert = NSAlert()
                             alert.messageText = "Notifications unavailable"
                             alert.informativeText =
-                                "Check System Settings → Notifications → phoshor. Dock bounce is available separately."
+                                "Check System Settings → Notifications → lumen. Dock bounce is available separately."
                             alert.runModal()
                         }
                     }

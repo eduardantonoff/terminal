@@ -1,8 +1,10 @@
 import AppKit
+import SwiftUI
 
 extension Console {
     @objc func toggleConnections() {
         if let connections {
+            connections.thread.close()
             connections.removeFromSuperview()
             self.connections = nil
         } else {
@@ -19,6 +21,8 @@ final class ConnectionPanel: NSView {
     override var isFlipped: Bool { true }
     private let scroll = NSScrollView()
     private let local = LocalMeters()
+    let thread: FeishuThread
+    private let messages: NSHostingView<FeishuSidebar>
     private weak var console: Console?
     private let list = ConnectionList()
     private var directory = ConnectionDirectory(config: "")
@@ -35,14 +39,15 @@ final class ConnectionPanel: NSView {
 
     init(_ console: Console) {
         self.console = console
+        thread = FeishuThread(console: console)
+        messages = NSHostingView(rootView: FeishuSidebar(thread: thread))
         super.init(frame: .zero)
         scroll.drawsBackground = false
-        scroll.hasVerticalScroller = true
-        scroll.scrollerStyle = .overlay
-        scroll.autohidesScrollers = true
         list.panel = self
         scroll.documentView = list
         addSubview(scroll)
+        messages.sizingOptions = []
+        addSubview(messages)
         addSubview(local)
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -51,8 +56,11 @@ final class ConnectionPanel: NSView {
         super.layout()
         let height = LocalMeters.height
         local.frame = R(x: 9, y: bounds.height - height, width: max(0, bounds.width - 18), height: height)
-        scroll.frame = R(x: 0, y: 0, width: bounds.width, height: max(0, local.frame.minY - 12))
+        let space = max(0, local.frame.minY - 12)
+        let hosts = min(list.usedHeight, max(0, min(floor(space * 0.4), space - 166)))
+        scroll.frame = R(x: 0, y: 0, width: bounds.width, height: hosts)
         list.fit(scroll.contentSize)
+        messages.frame = R(x: 0, y: hosts + 14, width: bounds.width, height: max(0, space - hosts - 14))
     }
 
     private var generation = 0
@@ -73,6 +81,7 @@ final class ConnectionPanel: NSView {
     }
 
     func refresh() {
+        thread.tick()
         let generation = self.generation
         guard let console else { return }
         if !samplingLocal {
@@ -160,6 +169,7 @@ final class ConnectionPanel: NSView {
         }
         guard rows != list.rows else { return }
         list.rows = rows
+        needsLayout = true
         list.fit(scroll.contentSize)
         list.needsDisplay = true
     }
@@ -262,9 +272,10 @@ private final class ConnectionList: NSView {
     }
     override func mouseExited(with event: NSEvent) { hoverY = nil; needsDisplay = true }
 
+    var usedHeight: CGFloat { rows.reduce(CGFloat(0)) { $0 + $1.height } }
+
     func fit(_ size: NSSize) {
-        let used = rows.reduce(CGFloat(0)) { $0 + $1.height }
-        let target = NSSize(width: size.width, height: max(size.height, used))
+        let target = NSSize(width: size.width, height: max(size.height, usedHeight))
         if frame.size != target { setFrameSize(target) }
     }
 

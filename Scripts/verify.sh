@@ -5,7 +5,7 @@ case ${1:-} in
     ''|--desktop) ;;
     *) echo "Usage: Scripts/verify.sh [--desktop]" >&2; exit 2 ;;
 esac
-unset OPENAI_API_KEY SATURN_MODEL PHOSHOR_TEST_KEYCHAIN
+unset OPENAI_API_KEY SATURN_MODEL LUMEN_TEST_KEYCHAIN
 ulimit -c 0
 for tool in git uv tmux python3 swiftc; do
     command -v "$tool" >/dev/null || { echo "Missing $tool" >&2; exit 1; }

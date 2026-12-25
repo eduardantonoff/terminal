@@ -8,6 +8,7 @@ func displayFont(_ size: CGFloat, bold: Bool = false) -> NSFont {
 }
 
 final class PromptTerminal: LocalProcessTerminalView {
+    override var showsOverlayScroller: Bool { false }
     weak var searchBar: FindBar?
     lazy var afterglow = Afterglow(self)
     weak var owner: Shell?
@@ -299,7 +300,7 @@ final class Shell: NSView {
                 }
                 if UserDefaults.standard.bool(forKey: "banners") {
                     let content = UNMutableNotificationContent()
-                    content.title = "phoshor"
+                    content.title = "lumen"
                     content.body =
                         "A terminal job finished after \(Int(Date().timeIntervalSince(began))) seconds."
                     UNUserNotificationCenter.current().add(
@@ -344,17 +345,17 @@ final class Shell: NSView {
                         + ". Started in Home. Use ⌘O to choose a folder.\r\n")
             }
             var environment = ShellEnvironment.make()
-            environment.append("PHOSHOR_ASSIST=" + assist.token)
+            environment.append("LUMEN_ASSIST=" + assist.token)
             if let initialSSH, ConnectionDirectory.valid(initialSSH) {
                 sshDestination = initialSSH
                 sessionControl = SessionControl()
-                if let sessionControl { environment.append("PHOSHOR_CONTROL=" + sessionControl.path) }
-                environment.append("PHOSHOR_CONNECT=" + initialSSH)
+                if let sessionControl { environment.append("LUMEN_CONTROL=" + sessionControl.path) }
+                environment.append("LUMEN_CONNECT=" + initialSSH)
                 self.initialSSH = nil
             }
             if let tmuxSession, Self.validSessionName(tmuxSession) {
                 environment.append("PROMPT_TMUX_SESSION=" + tmuxSession)
-                if reattachOnly { environment.append("PHOSHOR_REATTACH=1") }
+                if reattachOnly { environment.append("LUMEN_REATTACH=1") }
                 reattachOnly = true
             }
             if let startup = Bundle.main.url(forResource: "zsh", withExtension: nil) {
@@ -380,7 +381,7 @@ extension Shell: LocalProcessTerminalViewDelegate {
     func setTerminalTitle(source: LocalProcessTerminalView, title: String) {
         // A program can set the title. It is a visual hint only.
         defer { console?.invalidateHeader() }
-        if title == "phoshor" { sshHost = "" }
+        if title == "lumen" { sshHost = "" }
         if title.hasPrefix("Prompt-SSH:") {
             let host = String(title.dropFirst("Prompt-SSH:".count))
             if host.range(of: "^[a-zA-Z0-9_.-]+$", options: .regularExpression) != nil {

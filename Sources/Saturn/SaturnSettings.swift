@@ -2,7 +2,7 @@ import AppKit
 
 extension Console {
     @objc func saturnSettings() {
-        let store = SaturnKeychain.shared
+        let store = CredentialStore.saturn
         do {
             let saved = try store.exists()
             let alert = NSAlert()

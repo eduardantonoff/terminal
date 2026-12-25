@@ -1,4 +1,4 @@
-# Working on phoshor
+# Working on lumen
 
 ## Source map
 
@@ -10,9 +10,10 @@
 | `Sources/Viewer` | Text layout, syntax highlighting, source search and diff rendering |
 | `Sources/Panels` | Shared panel layout, keyboard navigation, pickers and project search |
 | `Sources/Connections` | SSH aliases, connection state, networking and remote meters |
+| `Sources/Feishu` | Native OAuth sign-in, authenticated MCP calls, message grouping and sidebar conversations |
 | `Sources/Display` | Phosphor effects, local system sampling and meter display |
 | `Sources/Saturn` | Keychain access, private session socket, helper process and prompt display |
-| `Sources/Support` | Bounded text reads and subprocess execution |
+| `Sources/Support` | Shared Keychain storage, bounded text reads and subprocess execution |
 | `Integrations/SwiftTerm` | SwiftTerm extension and patches applied to generated copies |
 | `Assets` | App metadata, fonts, icons, shell scripts, syntax resources and the locked Python agent |
 | `Scripts` | Compilation, dependency preparation, verification and packaging |
@@ -41,10 +42,10 @@ python3 Tests/persistence.py
 xcrun swift-format lint --strict -r Sources Tests Integrations/SwiftTerm
 ```
 
-The core checks use temporary Git repositories. The desktop tests and benchmark require a logged-in Mac desktop. They use private Find and selection pasteboards, keep generated shell history in memory, skip workspace restoration and leave the Saturn listener off. The tmux test uses a private server and temporary home. Saturn rendering and SDK checks use a mocked HTTP transport. The optional Keychain test runs only with `PHOSHOR_TEST_KEYCHAIN=1 .build/test/shell-check` and uses a temporary service.
+The core checks use temporary Git repositories. The desktop tests and benchmark require a logged-in Mac desktop. They use private Find and selection pasteboards, keep generated shell history in memory, skip workspace restoration and leave the Saturn listener off. The tmux test uses a private server and temporary home. Saturn rendering and SDK checks use a mocked HTTP transport. The optional Keychain test runs only with `LUMEN_TEST_KEYCHAIN=1 .build/test/shell-check` and uses a temporary service.
 
 The benchmark records tab selection and Core Animation submission for two and eight tabs. Its input measurement stops at parsed PTY echo. Physical display latency and a long-running workload need separate measurement.
 
 ## Assets and notices
 
-Regenerate the app icon with `swift Assets/Icon.swift && iconutil -c icns .build/Prompt.iconset -o Assets/Prompt.icns`. JetBrains Mono ships with its OFL notice. The search chevrons and file icons use the Lucide and Seti notices. The build bundles notices for SwiftTerm, both Tree-sitter projects, Prism and zsh-autosuggestions. Keep these notices with distributed copies.
+Regenerate the app icon with `swift Assets/Icon.swift && iconutil -c icns .build/lumen.iconset -o Assets/lumen.icns`. JetBrains Mono ships with its OFL notice. The search chevrons and file icons use the Lucide and Seti notices. The build bundles notices for SwiftTerm, both Tree-sitter projects, Prism and zsh-autosuggestions. Keep these notices with distributed copies.

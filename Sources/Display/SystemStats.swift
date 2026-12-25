@@ -8,7 +8,7 @@ struct SystemStats {
     private(set) var diskFree: Double?
 
     // Share one tick delta across windows. Keep volume queries off the UI thread.
-    private static let queue = DispatchQueue(label: "phoshor.local-meters", qos: .utility)
+    private static let queue = DispatchQueue(label: "lumen.local-meters", qos: .utility)
     private static var shared = SystemStats()
     private static var sampledAt = -Double.infinity
     private var diskSampledAt = -Double.infinity

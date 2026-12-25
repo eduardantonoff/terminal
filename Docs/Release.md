@@ -26,7 +26,7 @@ xcrun notarytool submit "$SUBMISSION_ZIP" --keychain-profile "$NOTARY_PROFILE" -
 Continue only after Apple returns **Accepted**. Use the same app bundle without rebuilding it.
 
 ```sh
-xcrun stapler staple .build/phoshor.app
+xcrun stapler staple .build/lumen.app
 Scripts/package.sh --release
 ```
 
@@ -34,4 +34,4 @@ Release packaging validates the stapled ticket and Gatekeeper assessment, then e
 
 ## Rollback
 
-Quit phoshor after saving work and stopping or detaching jobs. Put the previous accepted app back in Applications. Verify that it can read the workspace, open a fresh shell and search files. Preserve user preferences and Keychain items during rollback.
+Quit lumen after saving work and stopping or detaching jobs. Put the previous accepted app back in Applications. Verify that it can read the workspace, open a fresh shell and search files. Preserve user preferences and Keychain items during rollback.

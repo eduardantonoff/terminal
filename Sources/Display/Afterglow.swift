@@ -96,7 +96,7 @@ extension PromptTerminal: PhosphorDisplay {
         lastFlash = now
         fade?.removeFromSuperlayer()
         let trace = CAShapeLayer()
-        trace.name = "phoshor.afterglow"
+        trace.name = "lumen.afterglow"
         trace.frame = view.bounds
         trace.fillColor = inkColor.cgColor
         trace.path = path
@@ -123,7 +123,7 @@ extension PromptTerminal {
             window?.firstResponder === self, glyphDecay != nil, let layer
         else { return }
         let trace = CALayer()
-        trace.name = "phoshor.cursorTrace"
+        trace.name = "lumen.cursorTrace"
         trace.frame = CGRect(x: old.minX, y: old.minY, width: 2, height: old.height)
         trace.backgroundColor = caretColor.cgColor
         trace.opacity = 0

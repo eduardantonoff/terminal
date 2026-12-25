@@ -3,7 +3,7 @@ import Foundation
 
 // Stream registration and teardown can block in the filesystem daemon.
 // Serialize the shared registry, callbacks and subscription lifetimes here.
-private let streamQueue = DispatchQueue(label: "phoshor.browser.streams", qos: .utility)
+private let streamQueue = DispatchQueue(label: "lumen.browser.streams", qos: .utility)
 
 // Keep the callback alive until FSEvents releases its context, even during a tab switch.
 private final class DirectoryStream {
@@ -87,7 +87,7 @@ private final class Subscription {
 }
 
 // Supplemental notifications stay independent of recursive stream startup.
-private let fileQueue = DispatchQueue(label: "phoshor.browser.files", qos: .utility)
+private let fileQueue = DispatchQueue(label: "lumen.browser.files", qos: .utility)
 
 private final class FileNotifications {
     // Local directory notifications also work on volumes that delay recursive events.

@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-bundle=${1:-.build/phoshor.app}
+bundle=${1:-.build/lumen.app}
 contents="$bundle/Contents"
 resources="$contents/Resources"
 codesign --verify --strict --verbose=1 "$bundle"
@@ -9,7 +9,7 @@ plutil -lint "$contents/Info.plist"
 cmp Assets/Info.plist "$contents/Info.plist"
 executable=$(plutil -extract CFBundleExecutable raw "$contents/Info.plist")
 [[ -x "$contents/MacOS/$executable" ]]
-for item in phoshor.icns grammars.js {Seti,SwiftTerm,Prism,Tree-sitter,Tree-sitter-python}-LICENSE \
+for item in lumen.icns grammars.js {Seti,SwiftTerm,Prism,Tree-sitter,Tree-sitter-python}-LICENSE \
     Fonts/{OFL.txt,Lucide-LICENSE,JetBrainsMono-{Regular,Bold,Thin,Italic,BoldItalic}.ttf} \
     zsh/{.zprofile,.zshenv,.zshrc,assist.zsh,commands.txt,saturn.zsh,saturn.py,saturn.py.lock,zsh-autosuggestions.zsh,autosuggestions-LICENSE}; do
     if [[ ! -s "$resources/$item" ]]; then
@@ -18,6 +18,7 @@ for item in phoshor.icns grammars.js {Seti,SwiftTerm,Prism,Tree-sitter,Tree-sitt
     fi
 done
 diff -qr Assets/BrowserIcons "$resources/BrowserIcons"
+cmp Assets/solar.json "$resources/solar.json"
 for source in Assets/zsh/{.zprofile,.zshenv,.zshrc,assist.zsh,commands.txt,saturn.zsh,zsh-autosuggestions.zsh} Assets/Saturn/saturn.py{,.lock}; do
     cmp "$source" "$resources/zsh/${source##*/}"
 done

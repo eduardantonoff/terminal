@@ -20,10 +20,10 @@ enum SaturnLauncher {
         let secret: Data
         do {
             guard let key = try session.key() else {
-                return fail("Add your API key in phoshor → Settings → Saturn.")
+                return fail("Add your API key in lumen → Settings → Saturn.")
             }
             secret = key
-        } catch { return fail("Keychain access failed. Check phoshor → Settings → Saturn.") }
+        } catch { return fail("Keychain access failed. Check lumen → Settings → Saturn.") }
 
         let task = Process(), pipe = Pipe()
         task.executableURL = URL(fileURLWithPath: uv)

@@ -3,7 +3,6 @@ import SwiftTerm
 
 final class SourceViewer: FilePreview {
     let text = SourceText()
-    private let heading = NSTextField(labelWithString: "")
     override var focusTarget: NSView { text }
     private(set) var loaded = false
     private var measured = NSSize.zero
@@ -15,7 +14,7 @@ final class SourceViewer: FilePreview {
 
     init(frame: NSRect, entry: BrowserEntry, repository: URL?, position: NSPoint?, match: ProjectMatch? = nil) {
         super.init(frame: frame, file: entry.url)
-        hasHorizontalScroller = true
+        contentView.automaticallyAdjustsContentInsets = false
         text.isEditable = false
         text.isSelectable = true
         text.drawsBackground = false
@@ -28,17 +27,6 @@ final class SourceViewer: FilePreview {
         text.selectedTextAttributes = [.backgroundColor: inkColor.withAlphaComponent(0.23)]
         text.setAccessibilityLabel(file.lastPathComponent)
         documentView = text
-        heading.font = displayFont(12)
-        heading.textColor = inkColor.withAlphaComponent(0.83)
-        heading.backgroundColor = surface(0.055)
-        heading.drawsBackground = true
-        heading.lineBreakMode = .byTruncatingTail
-        heading.isHidden = true
-        addSubview(heading)
-        contentView.postsBoundsChangedNotifications = true
-        NotificationCenter.default.addObserver(
-            self, selector: #selector(updateHeading),
-            name: NSView.boundsDidChangeNotification, object: contentView)
         NotificationCenter.default.addObserver(
             self, selector: #selector(selectionChanged),
             name: NSTextView.didChangeSelectionNotification, object: text)
@@ -69,13 +57,11 @@ final class SourceViewer: FilePreview {
         guard let storage = text.textStorage else { return }
         text.index = content.index
         storage.beginEditing()
-        for span in content.spans {
-            storage.addAttribute(.foregroundColor, value: span.tone.color, range: span.range)
-        }
+        let keywordFont = displayFont(14, bold: true)
+        for span in content.spans { span.apply(to: storage, keywordFont: keywordFont) }
         storage.endEditing()
         if text.selectedRange().length > 0 { text.updateEmphasis() }
         text.needsDisplay = true
-        updateHeading()
     }
 
     private func show(_ content: SourceContent, at position: NSPoint?, match: ProjectMatch?) {
@@ -87,10 +73,12 @@ final class SourceViewer: FilePreview {
         style.lineSpacing = 3
         style.tabStops = []
         style.defaultTabInterval = ("    " as NSString).size(withAttributes: [.font: font]).width
+        let sourceColor = CodeSyntax.language(file) == nil ? inkColor : CodeSyntax.Tone.plain.color
         let body = NSAttributedString(
             string: content.string,
             attributes: [
-                .font: font, .foregroundColor: inkColor, .paragraphStyle: style, .ligature: 0,
+                .font: font, .foregroundColor: sourceColor,
+                .paragraphStyle: style, .ligature: 0,
             ])
         storage.setAttributedString(body)
         if !content.lines.isEmpty {
@@ -100,6 +88,10 @@ final class SourceViewer: FilePreview {
             rulersVisible = true
         }
         if content.lines.count > 1000 {
+            contentView.postsBoundsChangedNotifications = true
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(updateLargeDocument),
+                name: NSView.boundsDidChangeNotification, object: contentView)
             // Limit initial layout to the viewport.
             // Reserve the full height using the unwrapped editor's line pitch.
             manager.ensureLayout(forCharacterRange: NSRange(location: 0, length: 1))
@@ -113,15 +105,12 @@ final class SourceViewer: FilePreview {
         updateExtent()
         layoutSubtreeIfNeeded()
         sizeDocument()
-        // AppKit reserves the overlay ruler as a negative scroll origin.
-        let left = rulersVisible ? -(verticalRulerView?.ruleThickness ?? 0) : 0
-        text.scroll(position ?? NSPoint(x: left, y: 0))
+        text.scroll(position ?? .zero)
         loaded = true
         if let match, NSMaxRange(match.range) <= content.string.utf16.count {
             text.setSelectedRange(match.range)
             text.scrollRangeToVisible(match.range)
         }
-        updateHeading()
         if let searchBar { findBarSearchTextChanged(searchBar) }
     }
 
@@ -129,31 +118,26 @@ final class SourceViewer: FilePreview {
         super.layout()
         sizeDocument()
         positionSearch()
-        updateHeading()
+    }
+
+    override func tile() {
+        super.tile()
+        // Keep horizontally scrolled code out of the transparent line-number column.
+        guard rulersVisible, let ruler = verticalRulerView else { return }
+        let overlap = ruler.frame.maxX - contentView.frame.minX
+        if overlap > 0 {
+            contentView.frame = contentView.frame.divided(atDistance: overlap, from: .minXEdge).remainder
+        }
     }
 
     @objc private func selectionChanged() {
-        if loaded { text.updateEmphasis(); updateHeading() }
+        if loaded { text.updateEmphasis() }
     }
 
-    @objc private func updateHeading() {
-        guard loaded, let manager = text.layoutManager, let container = text.textContainer,
-            contentView.bounds.minY > 20
-        else { heading.isHidden = true; return }
-        if text.minSize.height > 0 {
-            updateExtent()
-            sizeDocument()
-        }
-        let point = NSPoint(x: 0, y: contentView.bounds.minY - text.textContainerOrigin.y + 1)
-        let glyph = manager.glyphIndex(for: point, in: container)
-        guard glyph < manager.numberOfGlyphs else { heading.isHidden = true; return }
-        let start = manager.characterIndexForGlyph(at: glyph)
-        guard let title = text.index.headings[start] else { heading.isHidden = true; return }
-        let x = (verticalRulerView?.ruleThickness ?? 0) + 10
-        heading.stringValue = " " + title
-        heading.frame = R(
-            x: x, y: 0, width: min(max(0, bounds.width - x), heading.intrinsicContentSize.width + 8), height: 20)
-        heading.isHidden = searchBar != nil || text.selectedRange().location == start
+    @objc private func updateLargeDocument() {
+        guard loaded else { return }
+        updateExtent()
+        sizeDocument()
     }
 
     private func positionSearch() {
@@ -193,6 +177,7 @@ private final class LineNumbers: NSRulerView {
     private let lines: [Int: Int]
     private let font = displayFont(11)
     override var isFlipped: Bool { true }
+    override var isOpaque: Bool { false }
 
     init(viewer: SourceViewer, lines: [Int: Int]) {
         self.lines = lines
@@ -204,8 +189,6 @@ private final class LineNumbers: NSRulerView {
     required init(coder: NSCoder) { fatalError() }
 
     override func draw(_ dirtyRect: NSRect) {
-        screenColor.setFill()
-        bounds.fill()
         guard let text = clientView as? NSTextView, let manager = text.layoutManager,
             let container = text.textContainer
         else { return }
@@ -236,7 +219,6 @@ extension SourceViewer: TerminalFindBarDelegate {
             return
         }
         let bar = FindBar(label: "Find in file")
-        heading.isHidden = true
         searchBar = bar
         bar.findBarDelegate = self
         addSubview(bar)
@@ -248,7 +230,6 @@ extension SourceViewer: TerminalFindBarDelegate {
         clearMatches()
         searchBar?.removeFromSuperview()
         searchBar = nil
-        updateHeading()
         window?.makeFirstResponder(text)
     }
 

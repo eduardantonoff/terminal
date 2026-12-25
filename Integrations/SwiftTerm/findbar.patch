@@ -8,7 +8,17 @@
      private var findBarTranslatedAutoresizingMask = true
      /// The delayed count of matches for the find bar.
      private var findCountTimer: Timer?
-@@ -3303,6 +3304,7 @@
+@@ -1832,5 +1833,8 @@
++    /// Allow hosts to hide the overlay without disabling scrollback.
++    open var showsOverlayScroller: Bool { true }
++
+     /// Shows the overlay scroller and restarts its fade delay.
+     func showOverlayScroller() {
+-        guard scrollerStyle == .overlay, scroller.isEnabled else { return }
++        guard showsOverlayScroller, scrollerStyle == .overlay, scroller.isEnabled else { return }
+         overlayScrollerHideTimer?.invalidate()
+         overlayScrollerFadeGeneration += 1
+@@ -3303,6 +3307,7 @@
          guard let bar else {
              return
          }
@@ -16,7 +26,7 @@
          guard outcome.found else {
              bar.setFindStatus(findFailureStatus(term, options: options))
              if wantsCount {
-@@ -3320,5 +3322,29 @@
+@@ -3320,5 +3325,29 @@
          if wantsCount {
              findCountPending = outcome.count == nil
              scheduleFindCount(after: deferCount ? TerminalView.findCountDelay : TerminalView.findCountRefreshInterval)
@@ -46,7 +56,7 @@
          }
 +        bottom.constant = -min(offset, max(0, bounds.height - size.height))
      }
-@@ -3415,13 +3441,7 @@
+@@ -3415,13 +3444,7 @@
          addSubview(bar)
 -        // A bar too wide for the view sticks out on the left instead of
 -        // breaking its own width.
@@ -63,7 +73,7 @@
          if size.width > 0 {
              let width = bar.widthAnchor.constraint(equalToConstant: size.width)
              width.priority = frameSizePriority
-@@ -3503,6 +3523,7 @@
+@@ -3503,6 +3526,7 @@
      private func hideFindBar() {
          cancelFindCount()
          findBar?.isHidden = true
@@ -71,7 +81,7 @@
          // The highlights that the bar made active go away with it. The
          // selection stays, and so do highlights from the host's own search.
          clearSearchHighlights(owner: .findBar)
-@@ -3515,6 +3536,7 @@
+@@ -3515,6 +3539,7 @@
          if term.isEmpty {
              cancelFindCount()
              clearSearch(keepingHostHighlights: true)

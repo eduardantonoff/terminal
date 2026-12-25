@@ -18,7 +18,7 @@ extension Console {
             }
         } else {
             showTabBrowser()
-            if let previewView { browser?.revealFile(previewView.file) }
+            if let filePreview { browser?.revealFile(filePreview.file) }
         }
         needsLayout = true
     }
@@ -153,9 +153,6 @@ final class FileBrowser: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
         tree.setDraggingSourceOperationMask(.copy, forLocal: true)
         tree.setDraggingSourceOperationMask(.copy, forLocal: false)
         scroll.drawsBackground = false
-        scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
-        scroll.scrollerStyle = .overlay
         scroll.documentView = tree
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -297,7 +294,7 @@ final class FileBrowser: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
         let removed = previous?.children.keys.filter { data.children[$0] == nil } ?? []
         snapshot = data
         guard !changed.isEmpty || !removed.isEmpty || reveal != nil || previous?.errors != data.errors else { return }
-        let selection = reveal ?? selected?.url ?? (console?.browser === self ? console?.previewView?.file : nil)
+        let selection = reveal ?? selected?.url ?? (console?.browser === self ? console?.filePreview?.file : nil)
         let origin = scroll.contentView.bounds.origin
         restoring = true
         defer { restoring = false }
@@ -418,11 +415,11 @@ final class FileBrowser: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
         guard let selected else { return }
         if selected.folder {
             if let url = liveURL { navigate(url) }
-        } else if let preview = console?.previewView, preview.file == selected.url, !(preview is DiffViewer) {
+        } else if let preview = console?.filePreview, preview.file == selected.url, !(preview is DiffViewer) {
             window?.makeFirstResponder(preview.focusTarget)
         } else {
             console?.showFile(selected, repository: snapshot?.repository)
-            if settled == nil { initialPreview = console?.previewView }
+            if settled == nil { initialPreview = console?.filePreview }
         }
     }
     @objc private func openExternally() {

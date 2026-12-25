@@ -139,7 +139,9 @@ final class Console: NSView, NSViewToolTipOwner {
     weak var picker: Picker?
     var connections: ConnectionPanel?
     var browser: FileBrowser?
-    var previewView: FilePreview?
+    var previewView: (NSView & WorkspacePreview)?
+    var filePreview: FilePreview? { previewView as? FilePreview }
+    weak var coveredRoot: NSView?
     var previewPositions = [URL: NSPoint]()
     var browserWidth: CGFloat = 225
     private var contentArea: R {

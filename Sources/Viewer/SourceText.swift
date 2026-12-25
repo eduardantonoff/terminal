@@ -3,16 +3,11 @@ import AppKit
 // Indexed off the main thread, in the same UTF-16 coordinates as TextKit.
 struct SourceIndex {
     var pairs = [Int: Int]()
-    var headings = [Int: String]()
     var indents = [Int: Int]()
     var indentWidth = 4
-    private static let declaration = try! NSRegularExpression(
-        pattern:
-            #"^(?:(?:public|private|internal|open|static|final|async|export|default|override|mutating|protected)\s+)*(?:def|class|struct|enum|func|function|protocol|interface|actor|fn|trait|extension)\s+[\w.$]+"#
-    )
 
     init() {}
-    init(_ source: String, spans: [CodeSyntax.Span], language: String?) {
+    init(_ source: String, spans: [CodeSyntax.Span]) {
         let text = source as NSString
         guard text.length <= 524288 else { return }
         var masked = IndexSet()
@@ -30,7 +25,6 @@ struct SourceIndex {
                 pairs[i] = start
             }
         }
-        var scopes = [(indent: Int, end: Int?, name: String)]()
         var start = 0
         while start < text.length {
             let row = text.lineRange(for: NSRange(location: start, length: 0))
@@ -43,22 +37,6 @@ struct SourceIndex {
             }
             if indent > 0 { indents[start] = indent }
             if indent == 2 { indentWidth = 2 }
-            guard language != nil else { continue }
-            let line = text.substring(with: row).trimmingCharacters(in: .whitespacesAndNewlines)
-            while let last = scopes.last, last.end.map({ start > $0 }) ?? (!line.isEmpty && indent <= last.indent) {
-                scopes.removeLast()
-            }
-            if let scope = scopes.last { headings[start] = scope.name }
-            guard !line.isEmpty, !masked.contains(first),
-                let match = Self.declaration.firstMatch(
-                    in: line, range: NSRange(location: 0, length: line.utf16.count))
-            else { continue }
-            let brace = text.range(of: "{", range: row)
-            scopes.append(
-                (
-                    indent, language == "python" ? nil : pairs[brace.location],
-                    (line as NSString).substring(with: match.range)
-                ))
         }
     }
 }

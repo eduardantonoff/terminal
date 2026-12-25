@@ -9,7 +9,7 @@ autoload -Uz add-zsh-hook
 _prompt_context() {
     local result=$?
     emulate -L zsh
-    printf '\033]2;phoshor\a'
+    printf '\033]2;lumen\a'
     if [[ -n ${_prompt_started:-} ]]; then
         printf '\033]133;D;%d\a' "$result"
         unset _prompt_started
@@ -92,14 +92,14 @@ bindkey '^[[B' down-line-or-beginning-search
 bindkey '^[OA' up-line-or-beginning-search
 bindkey '^[OB' down-line-or-beginning-search
 
-if [[ -n $PHOSHOR_ASSIST ]]; then
+if [[ -n $LUMEN_ASSIST ]]; then
     source "${${(%):-%x}:A:h}/assist.zsh"
 fi
 
 if [[ -n $PROMPT_TMUX_SESSION && $PROMPT_TMUX_SESSION != *[^a-zA-Z0-9_-]* ]]; then
     _prompt_session=$PROMPT_TMUX_SESSION
-    _prompt_reattach=${PHOSHOR_REATTACH:-}
-    unset PROMPT_TMUX_SESSION PHOSHOR_REATTACH
+    _prompt_reattach=${LUMEN_REATTACH:-}
+    unset PROMPT_TMUX_SESSION LUMEN_REATTACH
     if (( $+commands[tmux] )); then
         if [[ $_prompt_reattach == 1 ]]; then
             command tmux attach-session -t "=$_prompt_session" ||
@@ -114,22 +114,22 @@ if [[ -n $PROMPT_TMUX_SESSION && $PROMPT_TMUX_SESSION != *[^a-zA-Z0-9_-]* ]]; th
 fi
 
 # Only new tabs explicitly opened from Connections get this one-shot destination.
-if [[ -n ${PHOSHOR_CONNECT:-} ]]; then
-    _phoshor_host=$PHOSHOR_CONNECT
-    _phoshor_control=${PHOSHOR_CONTROL:-}
-    unset PHOSHOR_CONNECT PHOSHOR_CONTROL
-    if [[ $_phoshor_host == [a-zA-Z0-9_]* && $_phoshor_host != *[^a-zA-Z0-9_.-]* ]]; then
-        printf '\033]2;Prompt-SSH:%s\a' "$_phoshor_host"
-        if [[ -n $_phoshor_control ]]; then
-            /usr/bin/ssh -M -S "$_phoshor_control" -o ControlPersist=no -- "$_phoshor_host"
+if [[ -n ${LUMEN_CONNECT:-} ]]; then
+    _lumen_host=$LUMEN_CONNECT
+    _lumen_control=${LUMEN_CONTROL:-}
+    unset LUMEN_CONNECT LUMEN_CONTROL
+    if [[ $_lumen_host == [a-zA-Z0-9_]* && $_lumen_host != *[^a-zA-Z0-9_.-]* ]]; then
+        printf '\033]2;Prompt-SSH:%s\a' "$_lumen_host"
+        if [[ -n $_lumen_control ]]; then
+            /usr/bin/ssh -M -S "$_lumen_control" -o ControlPersist=no -- "$_lumen_host"
         else
-            /usr/bin/ssh -- "$_phoshor_host"
+            /usr/bin/ssh -- "$_lumen_host"
         fi
         if (( $? == 255 )); then
             print -r -- "SSH disconnected. Use Session → Reconnect SSH… to retry."
         fi
     fi
-    unset _phoshor_host _phoshor_control
+    unset _lumen_host _lumen_control
 fi
 
 source "${${(%):-%x}:A:h}/saturn.zsh"

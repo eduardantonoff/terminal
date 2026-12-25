@@ -4,6 +4,8 @@ private final class DiffPage: NSView {
     override var isFlipped: Bool { true }
     var rows = [DiffRow(note: "Loading…")]
     private let font = displayFont(13)
+    private let keywordFont = displayFont(13, bold: true)
+    var sourceColor: NSColor?
     private let small = displayFont(11)
     private var edges = [CGFloat]()
     private var gutter: CGFloat = 48
@@ -82,11 +84,9 @@ private final class DiffPage: NSView {
                 let text = NSMutableAttributedString(
                     string: line.text,
                     attributes: [
-                        .font: font, .foregroundColor: color, .paragraphStyle: style,
+                        .font: font, .foregroundColor: sourceColor ?? color, .paragraphStyle: style,
                     ])
-                for span in line.spans {
-                    text.addAttribute(.foregroundColor, value: span.tone.color, range: span.range)
-                }
+                for span in line.spans { span.apply(to: text, keywordFont: keywordFont) }
                 for range in line.edits {
                     text.addAttribute(.backgroundColor, value: tint.withAlphaComponent(0.24), range: range)
                 }
@@ -105,6 +105,7 @@ final class DiffViewer: FilePreview {
 
     init(frame: NSRect, repository: URL, entry: BrowserEntry) {
         super.init(frame: frame, file: entry.url)
+        if CodeSyntax.language(file) != nil { page.sourceColor = CodeSyntax.Tone.plain.color }
         documentView = page
         setAccessibilityLabel("Changes in " + file.lastPathComponent)
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in

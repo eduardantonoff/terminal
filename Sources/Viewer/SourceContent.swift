@@ -56,7 +56,7 @@ struct SourceContent {
         lines = numbers
         guard beforeHighlight?(self) != false else { return }
         spans = CodeSyntax.spans(source, file: entry.url)
-        index = SourceIndex(source, spans: spans, language: CodeSyntax.language(entry.url))
+        index = SourceIndex(source, spans: spans)
         let cost = source.utf16.count * 2 + spans.count * 32 + numbers.count * 128 + index.pairs.count * 48
         if cost <= Self.cache.totalCostLimit { Self.cache.setObject(Cached(self), forKey: key, cost: cost) }
     }

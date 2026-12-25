@@ -7,11 +7,11 @@ final class SaturnSession {
     private let directory = SessionControl()
     private var listener: DispatchSourceRead?
     private let token = UUID().uuidString
-    private let store: SaturnKeychain
-    private let credentials = DispatchQueue(label: "phoshor.saturn.credentials")
+    private let store: CredentialStore
+    private let credentials = DispatchQueue(label: "lumen.saturn.credentials")
     private var cached: Data?
 
-    init(store: SaturnKeychain = .shared) { self.store = store }
+    init(store: CredentialStore = .saturn) { self.store = store }
 
     func key() throws -> Data? {
         try credentials.sync {
@@ -69,7 +69,7 @@ final class SaturnSession {
             listener = source
             source.resume()
         }
-        return "PHOSHOR_SATURN=" + path + ":" + token
+        return "LUMEN_SATURN=" + path + ":" + token
     }
 
     func stop() {
@@ -106,7 +106,7 @@ final class SaturnSession {
     }
 
     static func send() -> Int32 {
-        guard let endpoint = ProcessInfo.processInfo.environment["PHOSHOR_SATURN"] else { return unavailable() }
+        guard let endpoint = ProcessInfo.processInfo.environment["LUMEN_SATURN"] else { return unavailable() }
         let fields = endpoint.split(separator: ":")
         guard fields.count == 2, let fd = socket(at: String(fields[0]), server: false) else { return unavailable() }
         let channel = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
@@ -135,7 +135,7 @@ final class SaturnSession {
     }
 
     private static func unavailable() -> Int32 {
-        FileHandle.standardError.write(Data("Saturn · Open a new tab in the updated phoshor app.\n".utf8))
+        FileHandle.standardError.write(Data("Saturn · Open a new tab in the updated lumen app.\n".utf8))
         return 1
     }
 }

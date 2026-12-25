@@ -5,7 +5,7 @@ import Foundation
 final class SessionControl {
     let path: String
     init?() {
-        var pattern = Array("/tmp/phoshor-XXXXXXXX".utf8CString)
+        var pattern = Array("/tmp/lumen-XXXXXXXX".utf8CString)
         guard mkdtemp(&pattern) != nil else { return nil }
         path = String(cString: pattern) + "/control"
     }
@@ -73,7 +73,7 @@ struct RemoteMeters: Equatable {
         // away, fail closed instead of attempting a second login.
         let args = [
             "-F", "/dev/null", "-S", control.path, "-T", "-o", "BatchMode=yes",
-            "-o", "ProxyCommand=/usr/bin/false", "phoshor.invalid", "sh -c " + Shell.quote(script),
+            "-o", "ProxyCommand=/usr/bin/false", "lumen.invalid", "sh -c " + Shell.quote(script),
         ]
         guard let data = ConnectionTool.output("/usr/bin/ssh", args, limit: 8192) else { return nil }
         return RemoteMeters(String(decoding: data, as: UTF8.self))

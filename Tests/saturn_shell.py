@@ -31,7 +31,7 @@ with tempfile.TemporaryDirectory() as home:
     if pid == 0:
         os.execve("/bin/zsh", ["zsh", "-il"], dict(
             HOME=home, ZDOTDIR=str(startup), PATH=f"{home}:/usr/bin:/bin",
-            TERM="xterm-256color", PHOSHOR_ASSIST="fixture", OPENAI_API_KEY="fixture",
+            TERM="xterm-256color", LUMEN_ASSIST="fixture", OPENAI_API_KEY="fixture",
         ))
     try:
         prompt = b"\x1b]133;B\x07"
