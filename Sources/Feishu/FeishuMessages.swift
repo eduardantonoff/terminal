@@ -78,37 +78,35 @@ struct FeishuConversation: Identifiable, Equatable {
     var id: String { latest.chat }
     let title: String
     let group: Bool
-    let recipient: String?
-    var identified: Bool { recipient != nil }
+    var chatURL: URL? {
+        var link = URLComponents(string: "https://applink.feishu.cn/client/chat/open")
+        link?.queryItems = [URLQueryItem(name: "openChatId", value: id)]
+        return link?.url
+    }
     var latest: FeishuMessage
-    // An outgoing reply can be newer than an incoming message in the same poll.
-    let latestIncoming: Date?
 }
 
 actor FeishuMessages {
     let client: FeishuClient
     let images: FeishuImages
     let employee: String
-    let canSend: Bool
     private var names: [String: String] = [:]
-    private var groups: [String: String] = [:]
+    private var chatTitles: [String: String] = [:]
     private var cached: [String: FeishuMessage] = [:]
     private var cacheExpiry = Date.distantPast
 
-    init(client: FeishuClient, employee: String, canSend: Bool) {
+    init(client: FeishuClient, employee: String) {
         self.client = client
         images = FeishuImages(client: client)
         self.employee = employee
-        self.canSend = canSend
     }
 
     private func find(group: Bool) async throws -> [String] {
-        var data: FeishuJSON = ["query": "", "chat_type": group ? "group_chat" : "p2p_chat", "from_type": "user"]
-        if group { data["at_chatter_ids"] = [employee] }
+        let data: FeishuJSON = ["query": "", "chat_type": group ? "group_chat" : "p2p_chat", "from_type": "user"]
         let result = try await client.call(
             "search_v2_message_create",
             [
-                "data": data, "params": ["page_size": group ? 5 : 12, "user_id_type": "open_id"] as FeishuJSON,
+                "data": data, "params": ["page_size": 12, "user_id_type": "open_id"] as FeishuJSON,
             ])
         return result["items"] as? [String] ?? []
     }
@@ -149,7 +147,7 @@ actor FeishuMessages {
     }
 
     // The connector admits four simultaneous requests. Keep two available
-    // for opening a conversation and sending while the inbox is loading.
+    // for opening a conversation while the inbox is loading.
     func inbox() async throws -> [FeishuConversation] {
         if Date() >= cacheExpiry {
             cached.removeAll()
@@ -157,16 +155,16 @@ actor FeishuMessages {
         }
         async let directSearch = find(group: false)
         async let groupSearch = find(group: true)
-        let (direct, mentions) = try await (directSearch, groupSearch)
-        let groupIDs = Set(mentions)
+        let (direct, groups) = try await (directSearch, groupSearch)
+        let groupIDs = Set(groups)
         var messages: [FeishuMessage] = []
-        var pending = (direct + mentions).makeIterator()
+        var pending = (direct + groups).makeIterator()
         while let id = pending.next() {
             async let first = lookup(id)
             if let next = pending.next(), let message = try await lookup(next) { messages.append(message) }
             if let message = try await first { messages.append(message) }
         }
-        let hits = Set(direct + mentions)
+        let hits = Set(direct + groups)
         cached = cached.filter { hits.contains($0.key) }
         if !hits.isEmpty && messages.isEmpty { throw FeishuError.permission }
         try await resolve(messages)
@@ -174,23 +172,21 @@ actor FeishuMessages {
         for (chat, items) in Dictionary(grouping: messages, by: \.chat) {
             guard let newest = items.max(by: { $0.date < $1.date }) else { continue }
             let group = groupIDs.contains(newest.id)
-            if group && groups[chat] == nil {
+            let peer = items.first { $0.sender != employee }?.sender
+            if !group, let peer, let name = names[peer] {
+                chatTitles[chat] = name
+            }
+            // The search window can contain only our own messages. Keep the
+            // conversation even if the provider cannot supply its title.
+            let fallback = (group ? "Group · " : "DM · ") + String(chat.suffix(6))
+            if chatTitles[chat] == nil {
                 do {
                     let info = try await client.call("im_v1_chat_get", ["path": ["chat_id": chat]])
-                    if let title = info["name"] as? String, !title.isEmpty { groups[chat] = title }
-                } catch FeishuError.permission { /* Show unresolved mentions read-only. */  }
+                    if let name = info["name"] as? String, !name.isEmpty { chatTitles[chat] = name }
+                } catch FeishuError.permission { /* Fall back to the chat ID. */  }
+                if chatTitles[chat] == nil { chatTitles[chat] = fallback }
             }
-            let peer = items.first { $0.sender != employee }?.sender
-            if !group && peer == nil { continue }
-            let title = group ? groups[chat] : peer.flatMap { names[$0] }
-            let fallback =
-                group
-                ? "Mention · " + (names[newest.sender] ?? String(chat.suffix(6))) : "DM · " + String(chat.suffix(6))
-            rows.append(
-                FeishuConversation(
-                    title: title ?? fallback, group: group,
-                    recipient: title == nil ? nil : (group ? chat : peer), latest: newest,
-                    latestIncoming: items.filter { $0.sender != employee }.map(\.date).max()))
+            rows.append(FeishuConversation(title: chatTitles[chat] ?? fallback, group: group, latest: newest))
         }
         return rows.sorted { $0.latest.date > $1.latest.date }
     }
@@ -211,18 +207,5 @@ actor FeishuMessages {
     func senderNames(for messages: [FeishuMessage]) async throws -> [String: String] {
         try await resolve(messages)
         return names
-    }
-
-    func send(_ text: String, to row: FeishuConversation, requestID: UUID) async throws -> String {
-        guard canSend, let recipient = row.recipient, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-            text.utf16.count <= 4000
-        else { throw FeishuError.permission }
-        let result = try await client.call(
-            "im_v1_message_create",
-            [
-                "recipient": recipient, "text": text, "request_id": requestID.uuidString.lowercased(),
-            ])
-        guard let id = result["message_id"] as? String, id.hasPrefix("om_") else { throw FeishuError.invalid }
-        return id
     }
 }

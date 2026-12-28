@@ -27,6 +27,7 @@ prepare_resources() {
     cp .build/tree-sitter/LICENSE "$resources/Tree-sitter-LICENSE"
     cp .build/tree-sitter-python/LICENSE "$resources/Tree-sitter-python-LICENSE"
     bash -eo pipefail Scripts/grammars.sh "$resources"
+    bash -euo pipefail Scripts/highlighting.sh "$resources"
 }
 
 source Scripts/swiftterm.sh

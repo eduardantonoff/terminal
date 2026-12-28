@@ -11,6 +11,7 @@ func checkCore() throws {
     try checkGitBrowser()
     checkConnectionData()
     try checkFeishu()
+    try checkCodex()
 }
 
 private func checkGitBrowser() throws {
@@ -98,9 +99,16 @@ private func checkGitBrowser() throws {
     try FileManager.default.createDirectory(at: chain, withIntermediateDirectories: true)
     let browser = BrowserTree(root: root, expanded: [], hidden: false)
     precondition(browser.children[root]?.first { $0.url.lastPathComponent == "cache.tmp" }?.ignored == true)
-    precondition(
-        browser.children[root]?.contains { $0.compactName == "src/features/auth" } == true,
-        String(describing: browser.children[root]))
+    let sourceFolder = browser.children[root]!.first { $0.url.lastPathComponent == "src" && $0.folder }!.url
+    precondition(browser.children[sourceFolder] == nil)
+    let firstLevel = BrowserTree(
+        root: root, expanded: [sourceFolder], hidden: false, previous: browser, update: .expand)
+    precondition(firstLevel.children[sourceFolder]?.map(\.url.lastPathComponent) == ["features"])
+    let features = firstLevel.children[sourceFolder]![0].url
+    precondition(firstLevel.children[features] == nil)
+    let secondLevel = BrowserTree(
+        root: root, expanded: [sourceFolder, features], hidden: false, previous: firstLevel, update: .expand)
+    precondition(secondLevel.children[features]?.map(\.url.lastPathComponent) == ["auth"])
     let hits = try ProjectMatch.search("TOTAL", root: root, includeHidden: false, task: BlockOperation())
     precondition(hits.count == 1 && hits.first?.file == python && hits.first?.line == 10)
     let edits = DiffRow.changes("old(a, keep, 1)", "new(a, keep, 2)")
@@ -117,7 +125,7 @@ private func checkGitBrowser() throws {
     let swift = root.appendingPathComponent("test.swift")
     let index = SourceIndex(src, spans: CodeSyntax.spans(src, file: swift))
     precondition(index.pairs[13] == src.utf16.count - 2 && index.indents[15] == 4)
-    print("Grammars, indentation, bracket pairs, word diffs, Git exclusions and compact paths verified")
+    print("Grammars, indentation, bracket pairs, word diffs, Git exclusions and nested folders verified")
     try FileManager.default.removeItem(at: folder)
     let deleted = BrowserTree(root: root, expanded: [folder], hidden: false)
     precondition(deleted.children[root]?.first { $0.url.lastPathComponent == "Sub folder" }?.change.removed == 2)

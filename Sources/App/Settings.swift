@@ -1,5 +1,6 @@
 import AppKit
 import SwiftTerm
+import SwiftUI
 import UserNotifications
 
 enum BackgroundOpacity: Int, CaseIterable {
@@ -125,6 +126,38 @@ private final class SettingValue: NSTextField {
     }
 }
 
+private struct MessageSettings: View {
+    @ObservedObject private var inbox = FeishuInbox.shared
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text("Messages").font(Font(displayFont(14))).foregroundColor(Color(nsColor: inkColor))
+            Spacer()
+            if inbox.busy {
+                Text("Connecting…")
+            } else if inbox.mailbox != nil {
+                Toggle("Banners", isOn: Binding(get: { inbox.banners }, set: { _ in inbox.toggleBanners() }))
+                    .toggleStyle(.checkbox)
+                Button(inbox.loading ? "Refreshing…" : "Refresh", action: inbox.refresh)
+                    .disabled(inbox.loading)
+            } else {
+                Text("Connect in the sidebar (⌥⌘B)").foregroundStyle(.secondary)
+            }
+            if !inbox.busy && (inbox.mailbox != nil || inbox.message != nil) {
+                Button("Disconnect…") {
+                    let alert = NSAlert()
+                    alert.messageText = "Disconnect Lark from lumen?"
+                    alert.informativeText = "This signs you out of Messages on this Mac."
+                    alert.addButton(withTitle: "Cancel")
+                    alert.addButton(withTitle: "Disconnect")
+                    if alert.runModal() == .alertSecondButtonReturn { inbox.disconnect() }
+                }
+            }
+        }
+        .onAppear { inbox.tick() }
+    }
+}
+
 extension Console {
     @objc func chooseOpacity(_ sender: NSMenuItem) {
         guard let value = BackgroundOpacity(rawValue: sender.tag) else { return }
@@ -166,7 +199,11 @@ extension Console {
         panel.messageText = "lumen Settings · " + crtProfile.rawValue.capitalized
         panel.window.appearance = displayAppearance
         panel.window.backgroundColor = screenColor
-        let box = NSView(frame: R(x: 0, y: 0, width: 454, height: 338))
+        let box = NSView(frame: R(x: 0, y: 0, width: 454, height: 374))
+        let messages = NSHostingView(rootView: MessageSettings())
+        messages.sizingOptions = []
+        messages.frame = R(x: 0, y: 337, width: 454, height: 28)
+        box.addSubview(messages)
         let rows = [
             ("Font size", Double(fontSize), 11.0, 28.0), ("Line spacing", preferredSpacing, 1, 1.5),
             ("Glow", glowLevel, 0, 1.5), ("Scanlines", scanlineOpacity, 0, 0.4),

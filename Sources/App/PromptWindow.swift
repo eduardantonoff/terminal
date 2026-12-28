@@ -4,6 +4,7 @@ import SwiftTerm
 final class PromptWindow: NSWindow {
     let terminalConsole = Console(frame: R(x: 0, y: 0, width: 1160, height: 740))
     override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
+        if responder is PromptTerminal, terminalConsole.previewView != nil { return false }
         if let old = firstResponder as? PromptTerminal, old !== responder { old.owner?.assist.dismiss() }
         return super.makeFirstResponder(responder)
     }
@@ -29,16 +30,18 @@ final class PromptWindow: NSWindow {
             }
         }
         if event.type == .keyDown, let preview = terminalConsole.previewView {
-            if preview is FeishuPane, (firstResponder as? NSTextView)?.hasMarkedText() == true {
-                super.sendEvent(event)
-                return
-            }
             if event.keyCode == 53 {
-                if let source = preview as? SourceViewer, let bar = source.searchBar {
+                if let pane = preview as? TranscriptPane, let bar = pane.search.bar {
+                    pane.search.findBarClose(bar)
+                } else if let source = preview as? SourceViewer, let bar = source.searchBar {
                     source.findBarClose(bar)
                 } else {
-                    terminalConsole.closePreview()
+                    terminalConsole.closePreview(restoreParent: true)
                 }
+                return
+            }
+            if firstResponder is PromptTerminal {
+                _ = makeFirstResponder(preview.focusTarget)
                 return
             }
             if preview is FilePreview, event.keyCode == 49, firstResponder === preview.focusTarget,

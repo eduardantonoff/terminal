@@ -12,7 +12,10 @@ final class SourceViewer: FilePreview {
     private var matches = [NSRange]()
     private var current = 0
 
-    init(frame: NSRect, entry: BrowserEntry, repository: URL?, position: NSPoint?, match: ProjectMatch? = nil) {
+    init(
+        frame: NSRect, entry: BrowserEntry, repository: URL?, position: NSPoint?, match: ProjectMatch? = nil,
+        line: Int? = nil
+    ) {
         super.init(frame: frame, file: entry.url)
         contentView.automaticallyAdjustsContentInsets = false
         text.isEditable = false
@@ -37,13 +40,13 @@ final class SourceViewer: FilePreview {
             let content = SourceContent(entry: entry, repository: repository) { plain in
                 guard task?.isCancelled == false else { return false }
                 DispatchQueue.main.async { [weak self] in
-                    self?.show(plain, at: position, match: match)
+                    self?.show(plain, at: position, match: match, line: line)
                 }
                 return true
             }
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
-                if !self.loaded { self.show(content, at: position, match: match) }
+                if !self.loaded { self.show(content, at: position, match: match, line: line) }
                 self.applySyntax(content)
                 self.loading = nil
             }
@@ -64,15 +67,12 @@ final class SourceViewer: FilePreview {
         text.needsDisplay = true
     }
 
-    private func show(_ content: SourceContent, at position: NSPoint?, match: ProjectMatch?) {
+    private func show(_ content: SourceContent, at position: NSPoint?, match: ProjectMatch?, line: Int?) {
         guard let storage = text.textStorage, let manager = text.layoutManager,
             let container = text.textContainer
         else { return }
         let font = displayFont(14)
-        let style = NSMutableParagraphStyle()
-        style.lineSpacing = 3
-        style.tabStops = []
-        style.defaultTabInterval = ("    " as NSString).size(withAttributes: [.font: font]).width
+        let style = PaneTypography.codeStyle(font: font)
         let sourceColor = CodeSyntax.language(file) == nil ? inkColor : CodeSyntax.Tone.plain.color
         let body = NSAttributedString(
             string: content.string,
@@ -110,6 +110,8 @@ final class SourceViewer: FilePreview {
         if let match, NSMaxRange(match.range) <= content.string.utf16.count {
             text.setSelectedRange(match.range)
             text.scrollRangeToVisible(match.range)
+        } else if let line, let offset = content.lines.first(where: { $0.value == line })?.key {
+            text.scrollRangeToVisible(NSRange(location: offset, length: 0))
         }
         if let searchBar { findBarSearchTextChanged(searchBar) }
     }
@@ -175,7 +177,7 @@ final class SourceViewer: FilePreview {
 
 private final class LineNumbers: NSRulerView {
     private let lines: [Int: Int]
-    private let font = displayFont(11)
+    private let font = PaneTypography.caption
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { false }
 

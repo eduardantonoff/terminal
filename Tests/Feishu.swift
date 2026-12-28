@@ -17,11 +17,11 @@ private final class FeishuFixture: URLProtocol {
         case "lumen_account": return ["open_id": "ou_me"]
         case "search_v2_message_create":
             let data = arguments["data"] as! FeishuJSON
+            precondition(data["at_chatter_ids"] == nil && data["from_ids"] == nil)
             if data["chat_type"] as? String == "group_chat" {
-                precondition(data["at_chatter_ids"] as? [String] == ["ou_me"])
-                return ["items": ["om_mention"]]
+                return ["items": ["om_mention", "om_group_sent"]]
             }
-            return ["items": ["om_new", "om_old"]]
+            return ["items": ["om_new", "om_old", "om_direct_sent"]]
         case "im_v1_message_get":
             let id = (arguments["path"] as! [String: String])["message_id"]!
             return ["items": [message(id)]]
@@ -37,19 +37,24 @@ private final class FeishuFixture: URLProtocol {
                 return ["items": [message("om_mention")] + older]
             }
             return ["items": [message("om_new"), message("om_mine"), message("om_old"), message("om_mention")]]
-        case "im_v1_chat_get": return ["name": "Operations"]
+        case "im_v1_chat_get":
+            let chat = (arguments["path"] as! [String: String])["chat_id"]
+            if chat == "oc_direct_sent" { return [:] }
+            return ["name": chat == "oc_group_sent" ? "Design" : "Operations"]
         case "contact_user_basicBatch": return ["users": [["user_id": "ou_alex", "name": "Alex"]]]
-        case "im_v1_message_create":
-            precondition(arguments["recipient"] as? String == "ou_alex")
-            precondition(arguments["text"] as? String == "Testing")
-            precondition(UUID(uuidString: arguments["request_id"] as! String) != nil)
-            return ["message_id": "om_sent"]
         default: fatalError("Unexpected Feishu tool")
         }
     }
 
     private func message(_ id: String) -> FeishuJSON {
-        [
+        if id.hasSuffix("_sent") {
+            return [
+                "chat_id": id.replacingOccurrences(of: "om_", with: "oc_"), "message_id": id,
+                "sender": ["id": "ou_me"], "msg_type": "text", "create_time": id == "om_group_sent" ? "900" : "800",
+                "body": ["content": #"{"text":"Sent without a mention"}"#],
+            ]
+        }
+        return [
             "chat_id": id == "om_mention" ? "oc_group" : "oc_direct", "message_id": id,
             "sender": ["id": id == "om_mine" ? "ou_me" : "ou_alex"], "msg_type": id == "om_old" ? "image" : "text",
             "create_time": id == "om_new" ? "2000" : id == "om_mine" ? "1500" : "1000",
@@ -80,7 +85,6 @@ private final class FeishuFixture: URLProtocol {
             let params = rpc["params"] as! FeishuJSON
             var value: FeishuJSON = [:]
             switch rpc["method"] as! String {
-            case "tools/list": value = ["tools": [["name": "im_v1_message_create"]]]
             case "tools/call":
                 if params["name"] as? String == "im_v1_messageResource_get" {
                     let args = params["arguments"] as! FeishuJSON
@@ -152,7 +156,7 @@ private func mockFeishu(_ fixture: URLProtocol.Type = FeishuFixture.self) -> Fei
     }
     thread.open(inbox.rows[0])
     precondition(thread.history == [inbox.rows[0].latest])
-    wait { thread.history.count == 3 && window.firstResponder is NSTextView }
+    wait { thread.history.count == 3 && window.firstResponder is FeishuPane }
     func table(in view: NSView) -> NSTableView? {
         if let table = view as? NSTableView { return table }
         return view.subviews.compactMap { table(in: $0) }.first
@@ -164,12 +168,10 @@ private func mockFeishu(_ fixture: URLProtocol.Type = FeishuFixture.self) -> Fei
     }
     precondition(console.previewView is FeishuPane && console.previewView?.frame == console.shellFrame)
     precondition(console.tab.root.alphaValue == 0)
-    let editor = window.firstResponder as! NSTextView
-    precondition(editor.isDescendant(of: console.previewView!))
-    editor.insertText("Draft", replacementRange: NSRange(location: NSNotFound, length: 0))
-    precondition(thread.draft == "Draft")
+    precondition(window.firstResponder === console.previewView)
+    precondition(thread.row?.chatURL?.query == "openChatId=" + thread.row!.id)
     thread.open(inbox.rows[1])
-    precondition(thread.draft.isEmpty && thread.history == [inbox.rows[1].latest])
+    precondition(thread.history == [inbox.rows[1].latest])
     wait { thread.history.count == 30 && atBottom() }
     capture("cold-chat")
     let history = transcript(console.previewView!)!
@@ -181,40 +183,40 @@ private func mockFeishu(_ fixture: URLProtocol.Type = FeishuFixture.self) -> Fei
         !history.hasVerticalScroller || history.verticalScroller?.isHiddenOrHasHiddenAncestor == true,
         "Transcript scroller visible while scrolling: \(String(describing: history.verticalScroller))")
     thread.open(inbox.rows[0])
-    precondition(thread.draft == "Draft" && thread.history.count == 3)
+    precondition(thread.history.count == 3)
     thread.open(inbox.rows[1])
     precondition(thread.history.count == 30)
     wait { atBottom() }
     capture("warm-chat")
     thread.open(inbox.rows[0])
     precondition(thread.history.allSatisfy { $0.chat == "oc_direct" })
-    wait { window.firstResponder is NSTextView }
+    wait { window.firstResponder is FeishuPane }
     let direct = inbox.rows[0]
     thread.hide(direct)
     wait { thread.row == nil && window.firstResponder === shell.terminal }
     inbox.refresh()
     wait { !inbox.loading }
-    precondition(inbox.rows.map(\.id) == ["oc_group"] && inbox.unread.isEmpty)
+    precondition(!inbox.rows.contains(where: { $0.id == direct.id }) && inbox.unread.isEmpty)
     func poll(_ sender: String, _ time: String) {
         let message = FeishuMessage([
             "chat_id": direct.id, "message_id": "om_" + time, "sender": ["id": sender], "create_time": time,
         ])!
-        let row = FeishuConversation(
-            title: direct.title, group: false, recipient: direct.recipient, latest: message,
-            latestIncoming: sender == "ou_me" ? direct.latestIncoming : message.date)
+        let row = FeishuConversation(title: direct.title, group: false, latest: message)
         inbox.merge([row], employee: "ou_me")
     }
     poll("ou_me", "3000")
-    precondition(inbox.rows.map(\.id) == ["oc_group"])
+    precondition(inbox.rows.first?.id == direct.id && inbox.unread.isEmpty)
+    thread.hide(inbox.rows[0])
+    poll("ou_me", "3000")
+    precondition(!inbox.rows.contains(where: { $0.id == direct.id }))
     poll("ou_alex", "4000")
     precondition(inbox.rows.first?.id == direct.id && inbox.unread == [direct.id])
     precondition(thread.row == nil && window.firstResponder === shell.terminal)
     thread.open(inbox.rows[0])
-    wait { window.firstResponder is NSTextView && !thread.history.isEmpty }
+    wait { window.firstResponder is FeishuPane && !thread.history.isEmpty }
     // The desktop harness deliberately leaves its window in the background.
     if !window.isKeyWindow { inbox.viewed(direct.id, latest: inbox.rows[0].latest) }
     precondition(inbox.unread.isEmpty)
-    precondition(thread.draft == "Draft")
     window.sendEvent(
         NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
@@ -223,7 +225,8 @@ private func mockFeishu(_ fixture: URLProtocol.Type = FeishuFixture.self) -> Fei
             isARepeat: false, keyCode: 53)!)
     wait { thread.row == nil && window.firstResponder === shell.terminal }
     precondition(console.previewView == nil && console.tab.root.alphaValue == 1)
-    print("Feishu cold and cached bottom position, chat switching, hide and return, drafts and Escape verified")
+    print(
+        "Feishu cold and cached bottom position, chat switching, hide and return, read-only focus and Escape verified")
 }
 
 func checkFeishu() throws {
@@ -244,14 +247,16 @@ func checkFeishu() throws {
             preconditionFailure("Unexpected sign-in on a timed out connection")
         } catch FeishuError.network(.timedOut) {}
         let api = mockFeishu()
-        let (me, send) = try await api.connect(exchange: fields)
-        let mailbox = FeishuMessages(client: api, employee: me, canSend: send)
+        let me = try await api.connect(exchange: fields)
+        let mailbox = FeishuMessages(client: api, employee: me)
         let rows = try await mailbox.inbox()
-        precondition(rows.map(\.title) == ["Alex", "Operations"])
+        precondition(rows.prefix(3).map(\.title) == ["Alex", "Operations", "Design"])
+        precondition(rows[2].group && rows[2].latest.sender == me)
+        precondition(rows[3].id == "oc_direct_sent" && !rows[3].group && rows[3].latest.sender == me)
         precondition(rows[1].group && rows[0].latest.text == "Hi @Lee")
         let (history, _) = try await mailbox.history("oc_direct")
         precondition(history.map(\.id) == ["om_old", "om_mine", "om_new"])
-        precondition(history[1].sender == me && rows[0].latestIncoming == history.last?.date)
+        precondition(history[1].sender == me && rows[0].latest.date == history.last?.date)
         let suite = "lumen.hidden.test." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -271,16 +276,13 @@ func checkFeishu() throws {
         ]
         precondition(FeishuMessage(post)?.parts == [.text("Look"), .image("img_one")])
         precondition((try? FeishuImages.thumbnail(Data("bad".utf8))) == nil)
-        let sent = try await mailbox.send("Testing", to: rows[0], requestID: UUID())
-        precondition(sent == "om_sent")
-        let readOnly = FeishuMessages(client: api, employee: me, canSend: false)
         do {
-            _ = try await readOnly.send("Testing", to: rows[0], requestID: UUID())
+            _ = try await api.call("im_v1_message_create", [:])
             preconditionFailure("Read-only account sent a message")
         } catch FeishuError.permission {}
         try await api.revoke()
         done.signal()
     }
     precondition(done.wait(timeout: .now() + 10) == .success)
-    print("Feishu callback, inbox, history and simulated replies passed")
+    print("Feishu callback, inbox, history and send denial passed")
 }

@@ -11,7 +11,6 @@ struct BrowserEntry: Equatable {
     let folder: Bool
     let change: Change
     var ignored = false
-    var compactName: String?
     var status: String { change.status }
     var deleted: Bool { status == "D" }
 }
@@ -31,7 +30,7 @@ struct BrowserTree: Equatable {
     private var excluded = Set<String>()
 
     enum Update: Equatable {
-        case listing  // First paint, no Git or child probes.
+        case listing  // First paint without Git status.
         case expand  // Decorate new directories using existing status.
         case events(Set<String>)  // Coalesced physical paths.
         case full
@@ -133,13 +132,7 @@ struct BrowserTree: Equatable {
                     let dir = Self.physicalPath(folder)
                     guard let existing = old.children[folder], old.errors[folder] == nil,
                         !paths.contains(where: { $0 == dir || ($0 as NSString).deletingLastPathComponent == dir }),
-                        !changed.contains(where: { $0.hasPrefix(folder.path + "/") }),
-                        !existing.contains(where: { entry in
-                            entry.compactName != nil
-                                && paths.contains {
-                                    entry.url.path.hasPrefix(($0 as NSString).deletingLastPathComponent + "/")
-                                }
-                        })
+                        !changed.contains(where: { $0.hasPrefix(folder.path + "/") })
                     else { continue }
                     targets.remove(folder)
                     children[folder] = existing
@@ -174,7 +167,6 @@ struct BrowserTree: Equatable {
             : GitChanges.ignored(
                 root,
                 paths: listings.flatMap { dir, urls in urls.map { relative(dir, $0) } }, task: task)
-        var probes = listing ? 0 : 96
         for directory in targets.sorted(by: { $0.path < $1.path }) {
             guard task?.isCancelled != true else { return }
             guard let urls = listings[directory] else { continue }
@@ -204,27 +196,7 @@ struct BrowserTree: Equatable {
                 let isIgnored = ignored.contains(relative(directory, url))
                 if folder && isIgnored && mark.status.isEmpty { excluded.insert(url.path) }
                 let muted = isIgnored || (folder && Self.generated.contains(url.lastPathComponent))
-                var target = url
-                var components = [url.lastPathComponent]
-                // Only fold real project directories. Leave changed paths intact so deleted siblings stay visible.
-                if probes > 0, repository != nil, folder, !muted, mark.status.isEmpty, !expanded.contains(url) {
-                    for _ in 0..<5 where probes > 0 {
-                        probes -= 1
-                        guard
-                            let contents = try? FileManager.default.contentsOfDirectory(
-                                at: target,
-                                includingPropertiesForKeys: keys, options: hidden ? [] : [.skipsHiddenFiles]),
-                            contents.count == 1, let only = contents.first,
-                            !Self.generated.contains(only.lastPathComponent),
-                            let child = try? only.resourceValues(forKeys: Set(keys)),
-                            child.isDirectory == true, child.isPackage != true, child.isSymbolicLink != true
-                        else { break }
-                        components.append(only.lastPathComponent)
-                        target = only
-                    }
-                }
-                let name = target == url ? nil : components.joined(separator: "/")
-                return BrowserEntry(url: target, folder: folder, change: mark, ignored: muted, compactName: name)
+                return BrowserEntry(url: url, folder: folder, change: mark, ignored: muted)
             }
             for (name, mark) in marks where hidden || !name.hasPrefix(".") {
                 let folder = folders.contains(name)
@@ -238,9 +210,7 @@ struct BrowserTree: Equatable {
             }
             children[directory] = entries.sorted {
                 if $0.folder != $1.folder { return $0.folder }
-                return ($0.compactName ?? $0.url.lastPathComponent).localizedStandardCompare(
-                    $1.compactName ?? $1.url.lastPathComponent)
-                    == .orderedAscending
+                return $0.url.lastPathComponent.localizedStandardCompare($1.url.lastPathComponent) == .orderedAscending
             }
         }
     }

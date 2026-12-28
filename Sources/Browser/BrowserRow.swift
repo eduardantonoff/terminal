@@ -12,9 +12,9 @@ final class BrowserCell: NSTableCellView {
                 node.folder ? (expanded ? "folder-open" : "folder") : Self.symbol(url)))
         image.frame = R(x: 1, y: (height - 13) / 2, width: 13, height: 13)
         image.contentTintColor = node.folder ? inkColor : brightInk.withAlphaComponent(0.86)
-        let label = NSTextField(labelWithString: node.compactName ?? url.lastPathComponent)
+        let label = NSTextField(labelWithString: url.lastPathComponent)
         label.font = SidebarStyle.font
-        label.textColor = node.folder ? brightInk : inkColor.withAlphaComponent(node.deleted ? 0.45 : 0.94)
+        label.textColor = node.folder ? SidebarStyle.nameColor : inkColor.withAlphaComponent(node.deleted ? 0.45 : 1)
         label.lineBreakMode = .byTruncatingMiddle
         if !node.folder, !url.pathExtension.isEmpty {
             let name = NSMutableAttributedString(attributedString: label.attributedStringValue)
@@ -112,12 +112,15 @@ final class BrowserCell: NSTableCellView {
 }
 
 final class BrowserRow: NSTableRowView {
+    static let indent: CGFloat = 10
     var depth = 0
+    var activeGuide: Int? { didSet { if oldValue != activeGuide { needsDisplay = true } } }
     var hover = false { didSet { needsDisplay = true } }
     override func drawBackground(in dirtyRect: NSRect) {
-        inkColor.withAlphaComponent(0.11).setFill()
+        let pixel = 1 / (window?.backingScaleFactor ?? 2)
         for level in 0..<depth {
-            R(x: CGFloat(level * 10 + 8), y: 0, width: 1, height: bounds.height).fill()
+            brightInk.withAlphaComponent(level == activeGuide ? 0.43 : 0.13).setFill()
+            R(x: CGFloat(level) * Self.indent + 8, y: 0, width: pixel, height: bounds.height).fill()
         }
         if hover {
             inkColor.withAlphaComponent(0.07).setFill()

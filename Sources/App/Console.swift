@@ -139,6 +139,7 @@ final class Console: NSView, NSViewToolTipOwner {
     weak var picker: Picker?
     var connections: ConnectionPanel?
     var browser: FileBrowser?
+    var returnPreview: (NSView & TranscriptPane)?
     var previewView: (NSView & WorkspacePreview)?
     var filePreview: FilePreview? { previewView as? FilePreview }
     weak var coveredRoot: NSView?

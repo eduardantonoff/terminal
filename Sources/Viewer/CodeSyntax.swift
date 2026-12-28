@@ -104,7 +104,8 @@ enum CodeSyntax {
         "py": "python", "pyi": "python", "pyw": "python", "js": "javascript", "cjs": "javascript",
         "mjs": "javascript", "ts": "typescript", "mts": "typescript", "cts": "typescript", "rs": "rust",
         "html": "markup", "xml": "markup", "svg": "markup", "vue": "markup", "svelte": "markup",
-        "sh": "bash", "zsh": "bash", ".zshrc": "bash", ".bashrc": "bash", "yml": "yaml", "md": "markdown",
+        "sh": "bash", "shell": "bash", "zsh": "bash", ".zshrc": "bash", ".bashrc": "bash",
+        "yml": "yaml", "md": "markdown",
         "mdx": "markdown", "rb": "ruby", "kt": "kotlin", "kts": "kotlin", "h": "c", "hpp": "cpp",
         "cc": "cpp", "cxx": "cpp", "cs": "csharp", "m": "objectivec", "tf": "hcl", "tfvars": "hcl",
         "proto": "protobuf", "ps1": "powershell", "gql": "graphql", "pl": "perl", "jl": "julia",
@@ -115,13 +116,17 @@ enum CodeSyntax {
     ]
     private static let languages = Set(
         """
-        swift javascript typescript jsx tsx css bash sql yaml toml json json5 docker makefile ini markdown
+        swift python javascript typescript jsx tsx css bash sql yaml toml json json5 docker makefile ini markdown
         c cpp go rust java kotlin scala ruby php lua dart r graphql nginx scss sass less diff hcl groovy
         gradle vim zig csv apacheconf cmake properties log
         """.split(whereSeparator: { $0.isWhitespace }).map(String.init))
 
     // Keep the bundled grammar VM isolated from app objects and serialize its callers.
     private static let queue = DispatchQueue(label: "lumen.grammars")
+    static func preloadGrammars() {
+        queue.async { _ = context }
+    }
+
     private static let context: JSContext? = {
         guard let url = Bundle.main.url(forResource: "grammars", withExtension: "js"),
             let script = try? String(contentsOf: url, encoding: .utf8), let vm = JSContext()

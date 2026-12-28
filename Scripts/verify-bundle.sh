@@ -9,8 +9,12 @@ plutil -lint "$contents/Info.plist"
 cmp Assets/Info.plist "$contents/Info.plist"
 executable=$(plutil -extract CFBundleExecutable raw "$contents/Info.plist")
 [[ -x "$contents/MacOS/$executable" ]]
+[[ -x "$contents/MacOS/ruff" && -s "$resources/Ruff-LICENSE" ]]
+codesign --verify --strict "$contents/MacOS/ruff"
+"$contents/MacOS/ruff" --version
 for item in lumen.icns grammars.js {Seti,SwiftTerm,Prism,Tree-sitter,Tree-sitter-python}-LICENSE \
     Fonts/{OFL.txt,Lucide-LICENSE,JetBrainsMono-{Regular,Bold,Thin,Italic,BoldItalic}.ttf} \
+    zsh/solar.zsh zsh/zsh-syntax-highlighting/{.version,.revision-hash,COPYING.md,zsh-syntax-highlighting.zsh,highlighters/main/main-highlighter.zsh} \
     zsh/{.zprofile,.zshenv,.zshrc,assist.zsh,commands.txt,saturn.zsh,saturn.py,saturn.py.lock,zsh-autosuggestions.zsh,autosuggestions-LICENSE}; do
     if [[ ! -s "$resources/$item" ]]; then
         echo "Missing bundle resource $item" >&2

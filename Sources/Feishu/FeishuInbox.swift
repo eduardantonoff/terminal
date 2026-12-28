@@ -29,7 +29,7 @@ struct FeishuHiddenChats {
         guard !cutoffs.isEmpty else { return .visible }
         let id = key(row.id, employee: employee)
         guard let cutoff = cutoffs[id] else { return .visible }
-        guard let incoming = row.latestIncoming, incoming > cutoff else { return .hidden }
+        guard row.latest.date > cutoff else { return .hidden }
         cutoffs.removeValue(forKey: id)
         return .returned
     }
@@ -83,7 +83,7 @@ final class FeishuInbox: NSObject, ObservableObject, ASWebAuthenticationPresenta
     private func notify() {
         guard banners, !NSApp.isActive, !testing else { return }
         let content = UNMutableNotificationContent()
-        content.title = "Feishu"
+        content.title = "Lark"
         content.body = "New messages in lumen"
         let request = UNNotificationRequest(identifier: "lumen.feishu", content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request, withCompletionHandler: nil)
@@ -150,8 +150,8 @@ final class FeishuInbox: NSObject, ObservableObject, ASWebAuthenticationPresenta
     func connect(_ client: FeishuClient, exchange: [String: String]?) async {
         self.client = client
         do {
-            let (employee, canSend) = try await client.connect(exchange: exchange)
-            mailbox = FeishuMessages(client: client, employee: employee, canSend: canSend)
+            let employee = try await client.connect(exchange: exchange)
+            mailbox = FeishuMessages(client: client, employee: employee)
             busy = false
             refresh()
         } catch {
@@ -179,7 +179,7 @@ final class FeishuInbox: NSObject, ObservableObject, ASWebAuthenticationPresenta
         let old = client
         client = nil
         Task {
-            do { try await old?.revoke() } catch { message = "Revoke access in Feishu" }
+            do { try await old?.revoke() } catch { message = "Revoke access in Lark" }
             do { try await Task.detached { try CredentialStore.feishu.remove() }.value } catch {
                 message = FeishuError.keychain.localizedDescription
             }
@@ -219,9 +219,9 @@ final class FeishuInbox: NSObject, ObservableObject, ASWebAuthenticationPresenta
             if visibility == .hidden { continue }
             let previous = merged[row.id]?.latest
             if let previous, previous.date > row.latest.date { continue }
-            if visibility == .returned
-                || (!initial && previous?.id != row.latest.id && row.latest.sender != employee)
-            {
+            if row.latest.sender == employee {
+                unread.remove(row.id)
+            } else if visibility == .returned || (!initial && previous?.id != row.latest.id) {
                 unread.insert(row.id)
                 received = true
             }
@@ -242,26 +242,21 @@ final class FeishuInbox: NSObject, ObservableObject, ASWebAuthenticationPresenta
     }
 }
 
-// Selection, scrollback and drafts belong to the window, while the account and
+// Selection and scrollback belong to the window, while the account and
 // rotating credentials are shared by every open window.
 @MainActor
 final class FeishuThread: ObservableObject {
     weak var console: Console?
-    weak var editor: NSTextView?
     @Published private(set) var row: FeishuConversation?
     @Published private(set) var history: [FeishuMessage] = []
     @Published private(set) var names: [String: String] = [:]
-    @Published private(set) var sending = false
     @Published private(set) var status: String?
-    @Published var draft = ""
-    private var drafts: [String: String] = [:]
     private struct Snapshot {
         let items: [FeishuMessage]
         let fetched = Date()
     }
     private var recent: [String: Snapshot] = [:]
     private static let refreshInterval: TimeInterval = 15
-    private var attempts: [String: (text: String, id: UUID)] = [:]
     private var read: Task<Void, Never>?
     private var nextRead = Date.distantPast
     private var subscriptions = Set<AnyCancellable>()
@@ -271,11 +266,8 @@ final class FeishuThread: ObservableObject {
         self.console = console
         inbox.$mailbox.dropFirst().sink { [weak self] _ in
             self?.close()
-            self?.drafts.removeAll()
             self?.recent.removeAll()
             self?.names.removeAll()
-            self?.attempts.removeAll()
-            self?.sending = false
         }.store(in: &subscriptions)
         inbox.didHide.sink { [weak self] chat in
             self?.recent.removeValue(forKey: chat)
@@ -295,7 +287,6 @@ final class FeishuThread: ObservableObject {
         console.closeFind()
         console.closePreview(focus: false)
         row = item
-        draft = drafts[item.id] ?? ""
         let snapshot = recent[item.id]
         history = snapshot?.items ?? []
         let needsUpdate = history.last?.id != item.latest.id && item.latest.date >= (history.last?.date ?? .distantPast)
@@ -320,20 +311,17 @@ final class FeishuThread: ObservableObject {
     }
 
     func leaveConversation() {
-        guard let row else { return }
-        editor = nil
-        drafts[row.id] = draft
+        guard row != nil else { return }
         read?.cancel()
         read = nil
         self.row = nil
         history = []
-        draft = ""
         status = nil
     }
 
     func tick() {
         inbox.tick()
-        if row != nil && Date() >= nextRead && read == nil && !sending { load() }
+        if row != nil && Date() >= nextRead && read == nil { load() }
     }
 
     private func load() {
@@ -367,38 +355,6 @@ final class FeishuThread: ObservableObject {
                 self.status = failure.localizedDescription
                 if case .retry(let seconds) = failure { self.nextRead = Date().addingTimeInterval(Double(seconds)) }
                 if case .signIn = failure { self.inbox.failed(failure) }
-            }
-        }
-    }
-
-    func send() {
-        guard !sending, let row, let mailbox = inbox.mailbox, mailbox.canSend, row.identified,
-            draft.utf16.count <= 4000, !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        else { return }
-        let text = draft
-        let previous = attempts[row.id]
-        let id = previous.flatMap { $0.text == text ? $0.id : nil } ?? UUID()
-        attempts[row.id] = (text, id)
-        sending = true
-        status = "Sending…"
-        Task {
-            do {
-                _ = try await mailbox.send(text, to: row, requestID: id)
-                guard inbox.mailbox === mailbox else { return }
-                attempts.removeValue(forKey: row.id)
-                recent.removeValue(forKey: row.id)
-                drafts.removeValue(forKey: row.id)
-                sending = false
-                if self.row?.id == row.id {
-                    draft = ""
-                    status = nil
-                    load()
-                }
-            } catch {
-                guard inbox.mailbox === mailbox else { return }
-                sending = false
-                if self.row?.id == row.id { status = "Unconfirmed · check Feishu" }
-                if case FeishuError.signIn = error { inbox.failed(error) }
             }
         }
     }

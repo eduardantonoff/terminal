@@ -89,6 +89,7 @@ final class FileBrowser: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
     override var isFlipped: Bool { true }
     weak var console: Console?
     private let tree = BrowserOutline()
+    private var guideRows = [Range<Int>]()
     private let scroll = NSScrollView()
     private let grip = BrowserGrip()
     private static let remoteMessage = "Local files unavailable in remote sessions."
@@ -141,13 +142,13 @@ final class FileBrowser: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
         tree.style = .plain
         tree.backgroundColor = .clear
         tree.rowHeight = SidebarStyle.rowHeight
-        tree.indentationPerLevel = 10
+        tree.indentationPerLevel = BrowserRow.indent
         tree.intercellSpacing = .zero
         tree.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
         tree.delegate = self
         tree.dataSource = self
         tree.target = self
-        tree.action = #selector(clickFile)
+        tree.action = #selector(handleClick)
         tree.doubleAction = #selector(doubleClick)
         tree.setAccessibilityLabel("Project files")
         tree.setDraggingSourceOperationMask(.copy, forLocal: true)
@@ -334,6 +335,7 @@ final class FileBrowser: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
         } else {
             scroll.contentView.scroll(to: origin)
         }
+        updateGuides()
         reveal = nil
         message.isHidden = tree.numberOfRows > 0
         message.stringValue = data.errors[root] ?? "Empty folder"
@@ -369,6 +371,7 @@ final class FileBrowser: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
         {
             cell.setExpanded(open)
         }
+        updateGuides()
         // NSOutlineView can immediately reuse children of collapsed nodes.
         if open && snapshot?.children[url] == nil { reload(.expand) }
     }
@@ -406,9 +409,16 @@ final class FileBrowser: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
         shell.focus()
         shell.terminal.send(txt: "_PROMPT_CD_" + Data(url.path.utf8).base64EncodedString() + "\u{1b}[99~")
     }
-    @objc private func clickFile() {
-        guard tree.clickedRow >= 0 else { return }
-        if let selected, !selected.folder { openItem() }
+    @objc private func handleClick() { clickItem(at: tree.clickedRow) }
+    func clickItem(at row: Int) {
+        guard row >= 0, row == tree.selectedRow, let item = tree.item(atRow: row) else { return }
+        if !tree.isExpandable(item) {
+            openItem()
+        } else if tree.isItemExpanded(item) {
+            tree.collapseItem(item)
+        } else {
+            tree.expandItem(item)
+        }
     }
     @objc private func doubleClick() { if tree.clickedRow >= 0 { openItem() } }
     @objc fileprivate func openItem() {
@@ -449,7 +459,34 @@ final class FileBrowser: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
         window?.makeFirstResponder(tree)
         panel.makeKeyAndOrderFront(nil)
     }
+    // Each guide runs from an ancestor to the next child on the selected path.
+    private func updateGuides() {
+        var spans = [Range<Int>]()
+        var row = tree.selectedRow
+        if row >= 0, let item = tree.item(atRow: row), tree.isItemExpanded(item),
+            let last = entries(item).last, let child = items[last.url]
+        {
+            let end = tree.row(forItem: child)
+            if end > row { spans.append((row + 1)..<(end + 1)) }
+        }
+        while row >= 0, let item = tree.item(atRow: row), let parent = tree.parent(forItem: item) {
+            let start = tree.row(forItem: parent)
+            guard start >= 0 && start < row else { break }
+            spans.append((start + 1)..<(row + 1))
+            row = start
+        }
+        guideRows = spans.reversed()
+        tree.enumerateAvailableRowViews { view, index in
+            (view as? BrowserRow)?.activeGuide = self.guideRows.firstIndex { $0.contains(index) }
+        }
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, didAdd rowView: NSTableRowView, forRow row: Int) {
+        (rowView as? BrowserRow)?.activeGuide = guideRows.firstIndex { $0.contains(row) }
+    }
+
     func outlineViewSelectionDidChange(_ notification: Notification) {
+        if !restoring { updateGuides() }
         if !restoring, QLPreviewPanel.sharedPreviewPanelExists(), QLPreviewPanel.shared()?.isVisible == true {
             QLPreviewPanel.shared()?.reloadData()
         }

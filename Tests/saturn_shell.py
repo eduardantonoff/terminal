@@ -1,4 +1,5 @@
 """Run after Tests/check.sh. Uses a stub uv executable and no real API key."""
+import json
 import os
 from pathlib import Path
 import pty
@@ -36,6 +37,17 @@ with tempfile.TemporaryDirectory() as home:
     try:
         prompt = b"\x1b]133;B\x07"
         until(fd, prompt)
+        # Exercise highlighting and Saturn's input widget in the same ZLE session.
+        palette = json.loads((startup.parent / "solar.json").read_text())
+
+        def foreground(role):
+            rgb = bytes.fromhex(palette[role][1:])
+            return b"\x1b[38;2;" + b";".join(str(value).encode() for value in rgb) + b"m"
+
+        os.write(fd, b'echo --help | grep "test"')
+        rendered = until(fd, foreground("string"))
+        assert all(foreground(role) in rendered for role in ("function", "decorator", "operator"))
+        os.write(fd, b"\x15")
         for question in ["What does $(touch $HOME/unsafe) do? | cat; echo *", "What's !foo `pwd`?", "a > b && c"]:
             os.write(fd, ("saturn " + question + "\r").encode())
             output = until(fd, prompt)
@@ -50,7 +62,7 @@ with tempfile.TemporaryDirectory() as home:
         assert b"42" in until(fd, prompt)
         os.write(fd, b"fc -l -6\r")
         assert b"saturn" not in until(fd, prompt)
-        print("Literal questions, cancellation, prompt recovery and history verified")
+        print("Solar input colors, literal questions, cancellation, prompt recovery and history verified")
     finally:
         os.kill(pid, signal.SIGHUP)
         os.close(fd)

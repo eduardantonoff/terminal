@@ -3,16 +3,16 @@ import AppKit
 private final class DiffPage: NSView {
     override var isFlipped: Bool { true }
     var rows = [DiffRow(note: "Loading…")]
-    private let font = displayFont(13)
+    private let font = PaneTypography.body
     private let keywordFont = displayFont(13, bold: true)
     var sourceColor: NSColor?
-    private let small = displayFont(11)
+    private let small = PaneTypography.caption
     private var edges = [CGFloat]()
     private var gutter: CGFloat = 48
     private var column: CGFloat { floor(bounds.width / 2) }
     private var lineWidth: CGFloat { max(12, column - gutter - 8) }
     private let style: NSParagraphStyle = {
-        let p = NSMutableParagraphStyle()
+        let p = PaneTypography.codeStyle(font: PaneTypography.body)
         p.lineBreakMode = .byCharWrapping
         return p
     }()

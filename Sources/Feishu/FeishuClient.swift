@@ -13,21 +13,21 @@ enum FeishuError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .signIn: return "Sign in again"
-        case .unavailable: return "Feishu unavailable"
+        case .unavailable: return "Lark unavailable"
         case .retry: return "Waiting to retry"
-        case .permission: return "Check Feishu permissions"
+        case .permission: return "Check Lark permissions"
         case .keychain: return "Check Keychain access"
-        case .invalid: return "Unexpected Feishu response"
-        case .server(let status): return "Feishu connector · HTTP \(status)"
+        case .invalid: return "Unexpected Lark response"
+        case .server(let status): return "Lark connector · HTTP \(status)"
         case .network(let code):
             switch code {
             case .notConnectedToInternet: return "No internet connection"
-            case .cannotFindHost, .dnsLookupFailed: return "Feishu DNS lookup failed"
-            case .timedOut: return "Feishu connection timed out"
+            case .cannotFindHost, .dnsLookupFailed: return "Lark DNS lookup failed"
+            case .timedOut: return "Lark connection timed out"
             case .secureConnectionFailed, .serverCertificateHasBadDate, .serverCertificateUntrusted,
                 .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid:
-                return "Feishu TLS connection failed"
-            default: return "Feishu network error \(code.rawValue)"
+                return "Lark TLS connection failed"
+            default: return "Lark network error \(code.rawValue)"
             }
         }
     }
@@ -208,7 +208,7 @@ actor FeishuClient {
         return result
     }
 
-    func connect(exchange: [String: String]?) async throws -> (String, Bool) {
+    func connect(exchange: [String: String]?) async throws -> String {
         if let exchange { try await rotate(exchange) }
         _ = try await rpc(
             "initialize",
@@ -217,14 +217,19 @@ actor FeishuClient {
                 "clientInfo": ["name": "lumen", "version": "1"],
             ])
         _ = try await rpc("notifications/initialized", [:], notification: true)
-        let available = try await rpc("tools/list", [:])["tools"] as? [FeishuJSON] ?? []
-        let tools = Set(available.compactMap { $0["name"] as? String })
         let account = try await call("lumen_account", [:])
         guard let id = account["open_id"] as? String, id.hasPrefix("ou_") else { throw FeishuError.invalid }
-        return (id, tools.contains("im_v1_message_create"))
+        return id
     }
 
+    // Search uses a POST on Feishu but never creates a message.
+    private static let reads: Set<String> = [
+        "lumen_account", "im_v1_messageResource_get", "search_v2_message_create",
+        "contact_user_basicBatch", "im_v1_message_get", "im_v1_chat_get", "im_v1_message_list",
+    ]
+
     private func content(_ name: String, _ args: FeishuJSON) async throws -> FeishuJSON {
+        guard Self.reads.contains(name) else { throw FeishuError.permission }
         let result = try await rpc("tools/call", ["name": name, "arguments": args])
         guard let block = (result["content"] as? [FeishuJSON])?.first else { throw FeishuError.invalid }
         if result["isError"] as? Bool == true {

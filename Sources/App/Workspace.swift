@@ -212,7 +212,9 @@ extension Console {
         if !testing { UserDefaults.standard.set(Double(fontSize), forKey: profileKey("fontSize")) }
     }
     func closeFind() {
-        if let source = previewView as? SourceViewer, let bar = source.searchBar {
+        if let pane = previewView as? TranscriptPane, let bar = pane.search.bar {
+            pane.search.findBarClose(bar)
+        } else if let source = previewView as? SourceViewer, let bar = source.searchBar {
             source.findBarClose(bar)
         } else if let bar = shell.terminal.searchBar, !bar.isHidden {
             bar.findBarDelegate?.findBarClose(bar)
@@ -221,13 +223,16 @@ extension Console {
 
     @objc func find(_ sender: NSMenuItem) {
         picker?.dismiss()
-        if let source = previewView as? SourceViewer {
+        if let pane = previewView as? (NSView & TranscriptPane) {
+            pane.search.find(sender, in: pane)
+        } else if let source = previewView as? SourceViewer {
             source.find(sender)
         } else if previewView == nil {
             shell.terminal.performFindPanelAction(sender)
         }
     }
     @objc func clearScreen() {
+        guard previewView == nil else { return }
         shell.terminal.clearScrollback()
         if shell.atPrompt { shell.terminal.send(txt: "\u{c}") }
     }

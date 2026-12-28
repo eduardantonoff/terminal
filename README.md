@@ -17,7 +17,7 @@ The default build is ad hoc signed. Building leaves the installed app alone. Bef
 
 Press ⌘T for a new tab, ⌘B for the browser, ⇧⌘F for project search and ⌥⌘B for connections. Saturn is optional. See [Saturn setup and data handling](Docs/Usage.md#saturn) before using it.
 
-The connections sidebar also supports [Feishu direct messages and mentions](Docs/Usage.md#feishu) for TrendBase accounts. Personal replies require separate consent.
+Connections shows [local Codex activity and conversation history](Docs/Usage.md#codex-activity) and supports [Lark direct and group messages](Docs/Usage.md#lark) for TrendBase accounts. Both views are read-only. Open the original thread to reply or review an approval.
 
 ## Verify
 

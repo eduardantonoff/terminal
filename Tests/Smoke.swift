@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import SwiftTerm
 
 #if SHELL_CHECK
@@ -41,8 +42,13 @@ import SwiftTerm
         view.layoutSubtreeIfNeeded()
         precondition(view.shellFrame.width < width && view.snapshot().connections == true)
         let panel = view.connections!
+        MainActor.assumeIsolated { checkCodexPane(panel, window: view.window!) }
         MainActor.assumeIsolated { checkFeishuSidebar(panel, window: view.window!) }
         let meters = panel.subviews.compactMap { $0 as? LocalMeters }.first!
+        let cpu = panel.subviews.compactMap { $0 as? NSHostingView<SidebarHeading> }
+            .first { $0.rootView.title == "CPU" }!
+        precondition(!cpu.isHidden && cpu.rootView.value != nil)
+        precondition(cpu.frame.maxY + SidebarHeading.gap == meters.frame.minY)
         let scroll = panel.subviews.compactMap { $0 as? NSScrollView }.first!
         precondition(!scroll.hasVerticalScroller && !scroll.hasHorizontalScroller)
         precondition(meters.frame.maxY == panel.bounds.maxY && scroll.frame.maxY < meters.frame.minY)
@@ -64,14 +70,24 @@ import SwiftTerm
         }
         try! checkCore()
         checkConnections(view)
-        var meter = MeterLevel()
-        meter.sample(0.8, at: 0, motion: true)
-        meter.sample(0.3, at: 1, motion: true)
-        precondition(abs(meter.level(at: 1.18) - 0.55) < 0.001)
-        precondition(meter.peakLevel(at: 1.4) == 0.8)
-        precondition(!meter.animating(at: 3) && meter.peakLevel(at: 3) == 0.3)
-        meter.sample(0.9, at: 4, motion: false)
-        precondition(meter.level(at: 4) == 0.9 && !meter.animating(at: 4))
+        var history = CPUHistory()
+        func ticks(_ n: UInt32) -> host_cpu_load_info_data_t {
+            host_cpu_load_info_data_t(cpu_ticks: (3 * n, 0, 7 * n, 0))
+        }
+        for i in 0...75 { history.record(ticks(UInt32(i)), at: Double(i)) }
+        precondition(history.samples.first?.time == 15 && history.samples.count == 61)
+        history.record(nil, at: 76)
+        precondition(history.samples.first?.time == 16 && history.current == 0.3)
+        history.record(ticks(77), at: 77)
+        precondition(history.samples.last?.time == 77 && history.samples.last?.usage == 0.3)
+        history.record(ticks(77), at: 78)
+        precondition(history.samples.last?.time == 77)
+        history.record(ticks(90), at: 90)
+        precondition(history.samples.first?.time == 30 && history.samples.last?.time == 77 && history.current == nil)
+        history.record(ticks(91), at: 91)
+        precondition(history.samples.last?.time == 91)
+        history.record(ticks(160), at: 160)
+        precondition(history.samples.isEmpty)
         let term = view.shell.terminal
         precondition(view.window?.firstResponder === term)
         precondition(term.font.familyName == "JetBrains Mono")
@@ -115,9 +131,10 @@ import SwiftTerm
         let limit = Date().addingTimeInterval(3)
         while sample == nil && Date() < limit { RunLoop.current.run(until: Date().addingTimeInterval(0.01)) }
         guard let stats = sample else { fatalError("Timed out waiting for meters") }
-        for reading in [stats.cpu, stats.ram, stats.diskFree] {
-            precondition(reading.map { (0...1).contains($0) } == true)
-        }
+        precondition(stats.cpu.map { (0...1).contains($0) } == true)
+        precondition(view.connections == nil && stats.history.samples.count >= 2)
+        precondition(stats.ramUsedBytes.map { $0 > 0 && $0 <= ProcessInfo.processInfo.physicalMemory } == true)
+        precondition(stats.diskFreeBytes.map { $0 >= 0 } == true)
         print("Live CPU, RAM and disk readings verified")
         precondition(view.window?.firstResponder === term)
         // Exercise the real ZLE command and waiting overlay without an API request.
@@ -394,13 +411,21 @@ import SwiftTerm
         let child = folder.appendingPathComponent("nested.txt")
         try! Data().write(to: child)
         let node = list.item(atRow: 0)!
-        list.expandItem(node)
+        list.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+        view.browser!.clickItem(at: 0)
         expectRows(2)
         settle(0.5)
-        list.collapseItem(node)
+        view.browser!.clickItem(at: 0)
         expectRows(1)
-        list.expandItem(node)
+        view.browser!.clickItem(at: 0)
         precondition(list.numberOfRows == 2)
+        list.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+        let childRow = list.rowView(atRow: 1, makeIfNecessary: true) as! BrowserRow
+        precondition(childRow.activeGuide == 0)
+        list.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+        precondition(childRow.activeGuide == 0)
+        list.deselectAll(nil)
+        precondition(childRow.activeGuide == nil)
         list.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
         let originalBrowser = view.browser!
         view.openTab(folder.path)

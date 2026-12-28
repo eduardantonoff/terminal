@@ -12,6 +12,7 @@ final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUserN
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard !testing else { return }
         UNUserNotificationCenter.current().delegate = self
+        CodexMonitor.shared.start()
         let center = NSWorkspace.shared.notificationCenter
         center.addObserver(
             self, selector: #selector(willSleep(_:)), name: NSWorkspace.willSleepNotification, object: nil)
@@ -171,6 +172,7 @@ final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUserN
         return .terminateNow
     }
     func applicationWillTerminate(_ notification: Notification) {
+        CodexServer.shared.stop()
         let sessions = consoles.flatMap { $0.sessions }
         sessions.forEach { $0.updateDirectory() }
         checkpoint()

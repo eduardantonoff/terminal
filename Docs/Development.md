@@ -10,6 +10,7 @@
 | `Sources/Viewer` | Text layout, syntax highlighting, source search and diff rendering |
 | `Sources/Panels` | Shared panel layout, keyboard navigation, pickers and project search |
 | `Sources/Connections` | SSH aliases, connection state, networking and remote meters |
+| `Sources/Codex` | Local hooks, private socket, read-only App Server history, progress and command results |
 | `Sources/Feishu` | Native OAuth sign-in, authenticated MCP calls, message grouping and sidebar conversations |
 | `Sources/Display` | Phosphor effects, local system sampling and meter display |
 | `Sources/Saturn` | Keychain access, private session socket, helper process and prompt display |
@@ -23,7 +24,7 @@ Keep application Swift files one level below `Sources`. Both compilers use the s
 
 ## Build inputs
 
-`build.sh` serializes compilation with macOS lockf. The test and app builds share the pinned SwiftTerm library, generated sources, C objects, fonts and shell resources. SwiftTerm v1.99.6 and the tree-sitter v0.25.10 and tree-sitter-python v0.25.0 checkouts are checked against commit IDs. The Prism 1.30.0 archive is checked against SHA-256. Changing the SwiftTerm patches, bridge, build flags, compiler, target or SDK invalidates the library cache.
+`build.sh` serializes compilation with macOS lockf. The test and app builds share the pinned SwiftTerm library, generated sources, C objects, fonts and shell resources. SwiftTerm v1.99.6 and the tree-sitter v0.25.10 and tree-sitter-python v0.25.0 checkouts are checked against commit IDs. The build verifies SHA-256 checksums for Prism 1.30.0, zsh-syntax-highlighting 0.8.0 and Ruff 0.17.1. `Scripts/ruff.sh` extracts the matching macOS executable and license. The release build signs the helper before signing the app. `Scripts/highlighting.sh` generates the zsh styles from `Assets/solar.json`. Changing the SwiftTerm patches, bridge, build flags, compiler, target or SDK invalidates the library cache.
 
 Update the tag and commit together in `Scripts/swiftterm.sh` or `Scripts/syntax.sh`. Review all three patches against the new upstream source. Update the URL, checksum and grammar list together in `Scripts/grammars.sh`. Keep the Python dependency lock beside `Assets/Saturn/saturn.py`. A clean checkout is the baseline for a release build. Keep your own backups out of the build inputs.
 
@@ -48,4 +49,4 @@ The benchmark records tab selection and Core Animation submission for two and ei
 
 ## Assets and notices
 
-Regenerate the app icon with `swift Assets/Icon.swift && iconutil -c icns .build/lumen.iconset -o Assets/lumen.icns`. JetBrains Mono ships with its OFL notice. The search chevrons and file icons use the Lucide and Seti notices. The build bundles notices for SwiftTerm, both Tree-sitter projects, Prism and zsh-autosuggestions. Keep these notices with distributed copies.
+Regenerate the app icon with `swift Assets/Icon.swift && iconutil -c icns .build/lumen.iconset -o Assets/lumen.icns`. JetBrains Mono ships with its OFL notice. The search chevrons and file icons use the Lucide and Seti notices. The build bundles notices for SwiftTerm, both Tree-sitter projects, Prism, Ruff, zsh-autosuggestions and zsh-syntax-highlighting. Keep these notices with distributed copies.

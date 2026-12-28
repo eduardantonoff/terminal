@@ -9,6 +9,7 @@ import SwiftTerm
     let testing = false
     var appClipboard: NSPasteboard { .general }
 #endif
+if CommandLine.arguments.dropFirst().elementsEqual(["--codex-event"]) { CodexChannel.runHook(); exit(0) }
 if CommandLine.arguments.dropFirst().elementsEqual(["--saturn"]) { exit(SaturnSession.send()) }
 UserDefaults.standard.register(defaults: ["phosphorVariation": true, "commandAssist": true])
 let app = NSApplication.shared

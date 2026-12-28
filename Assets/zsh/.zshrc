@@ -133,3 +133,10 @@ if [[ -n ${LUMEN_CONNECT:-} ]]; then
 fi
 
 source "${${(%):-%x}:A:h}/saturn.zsh"
+
+# Register after the other ZLE widgets. Keep a user's own highlighter in charge.
+if [[ -o zle && -z ${NO_COLOR:-} ]] && (( ! $+functions[_zsh_highlight] && ! $+functions[-fast-highlight-process] )); then
+    source "${${(%):-%x}:A:h}/solar.zsh"
+    : ${ZSH_HIGHLIGHT_MAXLENGTH:=8192}
+    source "${${(%):-%x}:A:h}/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh"
+fi

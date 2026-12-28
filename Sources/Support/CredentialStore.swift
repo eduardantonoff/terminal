@@ -8,7 +8,7 @@ struct CredentialStore {
     static let saturn = CredentialStore(
         service: "local.lumen.console.saturn", account: "OPENAI_API_KEY", label: "lumen · Saturn API key")
     static let feishu = CredentialStore(
-        service: "local.lumen.console.feishu", account: "refresh_token", label: "lumen · Feishu sign-in")
+        service: "local.lumen.console.feishu", account: "refresh_token", label: "lumen · Lark sign-in")
 
     private var query: [String: Any] {
         [

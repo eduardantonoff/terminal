@@ -1,3 +1,21 @@
+// Extend Prism's shell grammar for tools outside its built-in executable list.
+// Greedy matching anchors command positions to the source, not to token fragments.
+Prism.languages.insertBefore('bash', 'operator', {
+    'command-name': {
+        pattern: /(^[ \t]*|[;&|][ \t]*)[\w./~+-]+(?=$|[\s;|&<>])/m,
+        lookbehind: true,
+        greedy: true,
+        alias: 'function'
+    }
+});
+Prism.languages.insertBefore('bash', 'parameter', {
+    'long-option': {
+        pattern: /(^|\s)--[\w]+(?:-[\w]+)+(?=[=\s]|$)/,
+        lookbehind: true,
+        alias: 'variable'
+    }
+});
+
 // Return UTF-16 offsets directly to TextKit. No DOM, HTML conversion or evaluation of source.
 function sourceTokens(language, source) {
     const grammar = Prism.languages[language];
